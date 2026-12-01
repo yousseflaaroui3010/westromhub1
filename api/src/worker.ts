@@ -10,6 +10,7 @@ dotenv.config({ quiet: true });
 
 import { connect, migrate, readSecret, withRetry, type Sql } from './db';
 import { indexIsStale, syncOnce, type RentvineCreds } from './rentvine/sync';
+import { archiveOnce, type PropertywareCreds } from './propertyware/archive';
 import { pgLeadStore, MAX_ATTEMPTS, type LeadStore } from './leads/store';
 import { deliverLead, type Upstream } from './leads/deliver';
 import { cachedSecret, getOrCreateSecret } from './security/secretStore';
@@ -52,6 +53,15 @@ function rentvineCreds(sql: Sql, corporationId: string) {
   return async (): Promise<RentvineCreds | null> => {
     const [apiKey, apiSecret] = await Promise.all([readSecret(sql, 'rentvine_api_key'), readSecret(sql, 'rentvine_api_secret')]);
     return apiKey && apiSecret ? { apiKey, apiSecret, corporationId } : null;
+  };
+}
+
+function propertywareCreds(sql: Sql) {
+  return async (): Promise<PropertywareCreds | null> => {
+    const [clientId, clientSecret, systemId] = await Promise.all([
+      readSecret(sql, 'propertyware_client_id'), readSecret(sql, 'propertyware_client_secret'), readSecret(sql, 'propertyware_system_id'),
+    ]);
+    return clientId && clientSecret && systemId ? { clientId, clientSecret, systemId } : null;
   };
 }
 
@@ -103,6 +113,26 @@ async function main() {
     const slot = nightlySlot();
     if (slot.endsWith(' 03:17') && slot !== lastNightly) { lastNightly = slot; void rentvine('nightly'); }
   }, 30_000);
+  // Propertyware -> permanent archive: a few minutes after start, then hourly.
+  // Each run resumes the full copy, or does the weekly refresh, or does nothing.
+  const pwCreds = propertywareCreds(sql);
+  let archiving = false;
+  const propertyware = async () => {
+    if (archiving) return;
+    archiving = true;
+    try {
+      await archiveOnce(sql, pwCreds);
+    } catch (err) {
+      console.error(`[propertyware] archive failed: ${err instanceof Error ? err.name : 'error'}`);
+    } finally {
+      archiving = false;
+    }
+  };
+  const pwStart = setTimeout(() => { void propertyware(); }, 3 * 60_000);
+  const pwHourly = setInterval(() => { void propertyware(); }, 3600_000);
+  // A person can start it right after adding the key: NOTIFY propertyware_archive.
+  await sql.listen('propertyware_archive', () => { void propertyware(); });
+
   // Expired rate-limit counters (the API's shared limits) are swept here.
   const sweep = setInterval(() => {
     void sql`DELETE FROM rate_counter WHERE reset_at < now() - interval '1 hour'`.catch(() => {});
@@ -121,6 +151,8 @@ async function main() {
     clearInterval(timer);
     clearInterval(nightly);
     clearInterval(sweep);
+    clearTimeout(pwStart);
+    clearInterval(pwHourly);
     await sql.end({ timeout: 5 }).catch(() => {});
     process.exit(0);
   };

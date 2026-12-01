@@ -140,6 +140,41 @@ The API computes the estimate itself from that index (cached 10 min in
 memory), so visitors get it even while n8n is down; n8n's estimate (RentCast)
 is used only when ours has no data for the segment.
 
+## Propertyware archive (2026-12-01)
+
+Rentvine replaced Propertyware in November 2026. Owner statements before that
+month can only be explained, and proven, from Propertyware's ledgers, which go
+away with the subscription. The `worker` copies them once into this project's
+private Postgres, then re-reads what changed once a week while the key works
+(`api/src/propertyware/archive.ts`).
+
+- **Key:** this project's own read-only Propertyware API key, three
+  `app_secret` rows added by a person in Railway's database view:
+  `propertyware_client_id`, `propertyware_client_secret`,
+  `propertyware_system_id`. Never a variable, never borrowed from another app.
+  Remove the rows to stop the archive.
+- **Requests:** GET only, one every 250 ms, 500 records a page; redirects are
+  refused so the key headers never reach another host; 429/5xx back off; 403
+  on one list is recorded and the others go on; 401 stops the run.
+- **What is copied:** portfolios, buildings, leases, GL accounts, vendors,
+  work orders, the general ledger, owner contributions and draws, bills, bill
+  payments, vendor checks, lease charges, payments, refunds, credit memos,
+  adjustments, discounts, journal entries, and the list of documents (not the
+  files yet). Money lists are read one calendar year at a time from 2000, so a
+  run resumes where it stopped.
+- **What is never stored:** SSNs, bank account and routing numbers, card
+  numbers, tax ids, birth dates, vendors' account numbers (dropped at any
+  depth before saving).
+- **Evidence is never overwritten:** `pw_record` holds each record as last
+  read, with a SHA-256 of its body; when Propertyware changes a record, the
+  previous body is kept in `pw_record_change`.
+- **Progress:** `pw_segment` (each list and year: done, refused, error) and
+  `pw_archive_state` (complete, last refresh, last result). Runs start 3 min
+  after the worker starts and hourly; `NOTIFY propertyware_archive` starts one
+  now. A lease in `pw_archive_state` keeps two workers from running at once.
+- Nothing in the archive is served to anyone yet; the owner statement pages
+  that will read it are a later change, behind the portal's sign-in and roles.
+
 ## Owner portal (2026-11-16)
 
 `/portfolio` is a signed-in page that shows one owner portfolio read from
