@@ -162,7 +162,9 @@ private Postgres, then re-reads what changed once a week while the key works
   work orders, the general ledger, owner contributions and draws, bills, bill
   payments, vendor checks, lease charges, payments, refunds, credit memos,
   adjustments, discounts, journal entries, and the list of documents (not the
-  files yet). Money lists are read one calendar year at a time from 2000, so a
+  files yet). Propertyware lists documents one record at a time, so they are
+  read per portfolio, building, lease, bill, bill payment, work order and
+  vendor once that list is copied in full, plus "OTHER" documents in one call. Money lists are read one calendar year at a time from 2000, so a
   run resumes where it stopped.
 - **What is never stored:** SSNs, bank account and routing numbers, card
   numbers, tax ids, birth dates, vendors' account numbers (dropped at any

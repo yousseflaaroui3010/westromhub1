@@ -83,7 +83,12 @@ describe.skipIf(!url)('the archive (real Postgres, fake Propertyware)', () => {
       if (opts.failing && path === opts.failing) return json({}, 500);
       const start = [...u.searchParams.entries()].find(([k]) => k.endsWith('DateStart') && !k.startsWith('lastModified'))?.[1];
       let rows = data[path] ?? [];
-      if (path === '/docs') rows = rows.filter((r) => r.entityType === u.searchParams.get('entityType'));
+      if (path === '/docs') {
+        const type = u.searchParams.get('entityType');
+        // As live (2026-12-01): only DESKTOP and OTHER may be listed without an entity id.
+        if (type !== 'OTHER' && type !== 'DESKTOP' && !u.searchParams.get('entityId')) return json({ message: 'entityId required' }, 400);
+        rows = rows.filter((r) => r.entityType === type && (!u.searchParams.get('entityId') || String(r.entityId) === u.searchParams.get('entityId')));
+      }
       if (start) rows = rows.filter((r) => String(r.date ?? '').startsWith(start.slice(0, 4)));
       const offset = Number(u.searchParams.get('offset'));
       return json(rows.slice(offset, offset + PAGE_SIZE));
@@ -104,13 +109,18 @@ describe.skipIf(!url)('the archive (real Postgres, fake Propertyware)', () => {
     const pw = fakePw({
       '/portfolios': [{ id: 7, name: 'Smith Family', bankAccountNumber: '123456' }],
       '/accounting/generalledger': [...ledger(PAGE_SIZE + 3), ...ledger(2, FIRST_YEAR + 1).map((r) => ({ ...r, id: r.id + 5000 }))],
-      '/docs': [{ id: 9, entityType: 'BILL', fileName: 'invoice.pdf' }],
+      '/leases': [{ id: 5 }, { id: 6 }],
+      '/docs': [{ id: 9, entityType: 'LEASE', entityId: 5, fileName: 'lease.pdf' }, { id: 10, entityType: 'OTHER', fileName: 'policy.pdf' }],
     });
     const r = await archiveOnce(sql, creds, { fetchImpl: pw.impl, pace: 0, now: NOW, log: silent });
     expect(r).toMatchObject({ mode: 'full', complete: true, errors: [], refused: [] });
     const counts = Object.fromEntries((await sql<{ kind: string; n: number }[]>`
       SELECT kind, count(*)::int AS n FROM pw_record GROUP BY kind`).map((x) => [x.kind, x.n]));
-    expect(counts).toEqual({ portfolio: 1, general_ledger: PAGE_SIZE + 5, doc_bill: 1 });
+    expect(counts).toEqual({ portfolio: 1, lease: 2, general_ledger: PAGE_SIZE + 5, doc_lease: 1, doc_other: 1 });
+    // Documents are listed per record: every /docs call but OTHER names its entity.
+    const docCalls = pw.calls.filter((u) => u.pathname.endsWith('/docs'));
+    expect(docCalls.filter((u) => u.searchParams.get('entityType') !== 'OTHER').map((u) => u.searchParams.get('entityId')).sort())
+      .toEqual(['1', '5', '6', '7'].filter((id) => id !== '1')); // portfolio 7, leases 5 and 6
     const [p] = await sql<{ body: Record<string, unknown> }[]>`SELECT body FROM pw_record WHERE kind = 'portfolio'`;
     expect(p.body).toEqual({ id: 7, name: 'Smith Family' });
     expect(pw.calls.every((u) => u.hostname === 'api.propertyware.com')).toBe(true);
@@ -128,7 +138,9 @@ describe.skipIf(!url)('the archive (real Postgres, fake Propertyware)', () => {
     const second = fakePw(data);
     const b = await archiveOnce(sql, creds, { fetchImpl: second.impl, pace: 0, now: NOW, log: silent });
     expect(b.complete).toBe(true);
-    expect(second.calls.map((u) => u.pathname)).toEqual(['/pw/api/rest/v1/portfolios']);
+    // Only what was missing: the portfolios, then that portfolio's documents.
+    expect(second.calls.map((u) => `${u.pathname.replace('/pw/api/rest/v1', '')} ${u.searchParams.get('entityId') ?? ''}`.trim()))
+      .toEqual(['/portfolios', '/docs 1']);
   });
 
   it('asks once per run for a list the key may not read, and copies it once the permission is granted', async () => {
@@ -141,7 +153,7 @@ describe.skipIf(!url)('the archive (real Postgres, fake Propertyware)', () => {
     const granted = fakePw(data);
     const b = await archiveOnce(sql, creds, { fetchImpl: granted.impl, pace: 0, now: NOW, log: silent });
     expect(b.complete).toBe(true);
-    expect(granted.calls.every((u) => u.pathname.endsWith('/bills'))).toBe(true); // only what was missing
+    expect(granted.calls.map((u) => u.pathname.replace('/pw/api/rest/v1', ''))).toEqual(['/bills', '/bills', '/docs']); // both years of bills, then bill 31's documents
     const [bill] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pw_record WHERE kind = 'bill'`;
     expect(bill.n).toBe(1);
   });

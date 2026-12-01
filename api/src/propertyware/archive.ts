@@ -58,13 +58,26 @@ export const LISTS: ListSpec[] = [
   { kind: 'lease_adjustment', path: '/leases/adjustments', window: POST },
   { kind: 'lease_discount', path: '/leases/discounts', window: POST },
   { kind: 'lease_journal_entry', path: '/leases/journalentries', window: POST },
-  // Documents: the file list only (names, types, what they belong to). The files
-  // themselves are a later step, once their total size is known.
-  ...['BILL', 'BILL_PAYMENT', 'BANK_DEPOSIT', 'TRANSACTION', 'RECONCILIATION', 'LEASE', 'PORTFOLIO', 'BUILDING',
-    'UNIT', 'WORK_ORDER', 'INSPECTION', 'VENDOR', 'OTHER'].map((t) => ({
-    kind: 'doc_' + t.toLowerCase(), path: '/docs', params: { entityType: t },
-  })),
 ];
+
+/**
+ * Documents: the file list only (names, types, what they belong to); the files
+ * themselves are a later step, once their total size is known. Propertyware
+ * lists documents one record at a time ("entity ID is not required for DESKTOP
+ * and OTHER" only; any other type without an id is HTTP 400), so each copied
+ * record of `from` is one segment, listed once that list is copied in full.
+ */
+export const DOC_SOURCES: { type: string; from?: string }[] = [
+  { type: 'OTHER' },
+  { type: 'PORTFOLIO', from: 'portfolio' },
+  { type: 'BUILDING', from: 'building' },
+  { type: 'LEASE', from: 'lease' },
+  { type: 'BILL', from: 'bill' },
+  { type: 'BILL_PAYMENT', from: 'bill_payment' },
+  { type: 'WORK_ORDER', from: 'work_order' },
+  { type: 'VENDOR', from: 'vendor' },
+];
+const docSpec = (type: string): ListSpec => ({ kind: 'doc_' + type.toLowerCase(), path: '/docs', params: { entityType: type } });
 
 export const PW_SCHEMA = `
 CREATE TABLE IF NOT EXISTS pw_record (
@@ -95,6 +108,7 @@ CREATE TABLE IF NOT EXISTS pw_segment (
   finished_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (kind, win)
 );
+DELETE FROM pw_segment WHERE kind LIKE 'doc\\_%' AND kind <> 'doc_other' AND win = 'all';
 CREATE TABLE IF NOT EXISTS pw_archive_state (
   id                smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   locked_until      timestamptz,
@@ -229,6 +243,21 @@ export function segments(year: number): { spec: ListSpec; win: string; filters: 
   return out;
 }
 
+type Segment = { spec: ListSpec; win: string; filters: Record<string, string> };
+
+/** The document segments: OTHER once, then one per copied record of each list copied in full. */
+async function docSegments(sql: Sql, full: Set<string>): Promise<Segment[]> {
+  const out: Segment[] = [];
+  for (const src of DOC_SOURCES) {
+    const spec = docSpec(src.type);
+    if (!src.from) { out.push({ spec, win: 'all', filters: {} }); continue; }
+    if (!full.has(src.from)) continue;
+    const ids = await sql<{ id: string }[]>`SELECT id FROM pw_record WHERE kind = ${src.from} ORDER BY id`;
+    for (const { id } of ids) out.push({ spec, win: id, filters: { entityId: id } });
+  }
+  return out;
+}
+
 export interface RunResult { mode: 'full' | 'refresh' | 'idle'; rows: number; requests: number; refused: string[]; errors: string[]; complete: boolean }
 
 /**
@@ -256,11 +285,19 @@ export async function archiveOnce(sql: Sql, creds: () => Promise<PropertywareCre
     // 1. Copy every segment not yet done. A list the key may not read is tried
     //    again each run (one request), so granting the permission later is enough.
     const done = await doneSegments(sql);
-    const todo = segments(now.getUTCFullYear()).filter((seg) => !done.has(`${seg.spec.kind}|${seg.win}`));
-    if (todo.length) {
+    const lists = segments(now.getUTCFullYear()).filter((seg) => !done.has(`${seg.spec.kind}|${seg.win}`));
+    // Documents come after the lists, so the ids they are listed by are known.
+    const docs = async () => (await docSegments(sql, fullyCopied(await doneSegments(sql), now)))
+      .filter((seg) => !done.has(`${seg.spec.kind}|${seg.win}`));
+    const pending = lists.length ? null : await docs();
+    if (lists.length || pending?.length) {
       result.mode = 'full';
       const refusedNow = new Set<string>();
-      for (const seg of todo) {
+      const todo = async function* () {
+        yield* lists;
+        yield* (pending ?? await docs());
+      };
+      for await (const seg of todo()) {
         if (refusedNow.has(seg.spec.kind)) continue;
         try {
           const got = await copyList(sql, pw, seg.spec, seg.filters);
@@ -323,9 +360,15 @@ function fullyCopied(done: Set<string>, now: Date): Set<string> {
   return out;
 }
 
-/** Complete = every segment of every list is done. A list the key may not read keeps the archive incomplete. */
+/**
+ * Complete = every segment of every list is done, and the documents of every
+ * copied record are listed. A list the key may not read keeps it incomplete.
+ */
 async function isComplete(sql: Sql, now: Date): Promise<boolean> {
-  return fullyCopied(await doneSegments(sql), now).size === LISTS.length;
+  const done = await doneSegments(sql);
+  const full = fullyCopied(done, now);
+  if (full.size !== LISTS.length) return false;
+  return (await docSegments(sql, full)).every((seg) => done.has(`${seg.spec.kind}|${seg.win}`));
 }
 
 async function mark(sql: Sql, kind: string, win: string, status: 'done' | 'refused' | 'error', rows: number, pages: number, error: string | null) {
