@@ -84,9 +84,13 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
             <p className="mx-answer-k">Paid to you</p>
             <p className="mx-answer-big">{money(t.paidCents)}</p>
             <p className="mx-answer-sub">{payout ? `on ${fmtDate(payout.date, { month: 'long', day: 'numeric' })}` : 'nothing was paid out this month'}</p>
-            <button type="button" className={`mx-seal${ok ? '' : ' is-off'}`} aria-expanded={math} onClick={() => setMath((v) => !v)}>
-              <BadgeCheck size={16} aria-hidden="true" /> {ok ? 'Adds up to the cent' : 'Does not add up: we are checking'}
-            </button>
+            {m.partial ? (
+              <p className="mx-seal is-partial"><BadgeCheck size={16} aria-hidden="true" /> Rent and payouts so far. Fees and repairs are being copied from Propertyware.</p>
+            ) : (
+              <button type="button" className={`mx-seal${ok ? '' : ' is-off'}`} aria-expanded={math} onClick={() => setMath((v) => !v)}>
+                <BadgeCheck size={16} aria-hidden="true" /> {ok ? 'Adds up to the cent' : 'Does not add up: we are checking'}
+              </button>
+            )}
             {math && (
               <p className="mx-math">
                 {m.openingCents !== null && <><span>Started with</span> <b>{money(m.openingCents, { cents: true })}</b> <span>+ in</span> </>}
@@ -97,7 +101,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
             )}
           </section>
 
-          <Flow t={t} active={chip} onPick={(k) => setChip(chip === k ? 'all' : k)} />
+          <Flow t={t} active={chip} onPick={(k) => setChip(chip === k ? 'all' : k)} pending={!!m.partial} />
 
           {m.month === HANDOVER && prevMonth && (
             <button type="button" className="mx-handover" onClick={() => setCompare(true)}>
@@ -167,7 +171,7 @@ function Layer({ children }: { children: ReactNode }) {
 
 /* ---------------- Where the money went ---------------- */
 
-function Flow({ t, active, onPick }: { t: ReturnType<typeof totals>; active: string; onPick: (k: string) => void }) {
+function Flow({ t, active, onPick, pending }: { t: ReturnType<typeof totals>; active: string; onPick: (k: string) => void; pending: boolean }) {
   const total = Math.max(1, t.inCents);
   const parts = SEGMENTS.map((s) => ({ ...s, cents: s.key === 'fee' ? t.feeCents : s.key === 'repair' ? t.repairCents : t.paidCents })).filter((s) => s.cents > 0);
   const kept = t.inCents - parts.reduce((a, p) => a + p.cents, 0);
@@ -185,10 +189,11 @@ function Flow({ t, active, onPick }: { t: ReturnType<typeof totals>; active: str
           {parts.map((p) => (
             <button key={p.key} type="button" className={`is-${p.cls}${active === p.key ? ' is-on' : ''}`} style={{ flexGrow: p.cents / total }} onClick={() => onPick(p.key)} aria-label={`${p.label}: ${money(p.cents)}`} />
           ))}
-          {kept > 0 && <span className="is-kept" style={{ flexGrow: kept / total }} />}
+          {kept > 0 && <span className={pending ? 'is-pending' : 'is-kept'} style={{ flexGrow: kept / total }} title={pending ? 'Fees and repairs, not copied yet' : undefined} />}
         </div>
       </div>
       <ul className="mx-flow-legend">
+        {pending && kept > 0 && <li><span><i className="is-pending" />Fees and repairs <small>being copied</small></span></li>}
         {parts.map((p) => (
           <li key={p.key}>
             <button type="button" className={active === p.key ? 'is-on' : ''} onClick={() => onPick(p.key)}>

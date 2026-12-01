@@ -98,6 +98,10 @@ CREATE TABLE IF NOT EXISTS pw_record_change (
   replaced_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS pw_record_change_key ON pw_record_change (kind, id);
+-- For an owner's months (months.ts): payments by lease, owner draws by portfolio, leases by building.
+CREATE INDEX IF NOT EXISTS pw_record_payment_lease ON pw_record ((body->>'leaseID')) WHERE kind = 'lease_payment';
+CREATE INDEX IF NOT EXISTS pw_record_owner_portfolio ON pw_record ((body->>'portfolioID')) WHERE kind IN ('owner_draw', 'owner_contribution');
+CREATE INDEX IF NOT EXISTS pw_record_lease_building ON pw_record ((body->>'buildingID')) WHERE kind = 'lease';
 CREATE TABLE IF NOT EXISTS pw_segment (
   kind         text NOT NULL,
   win          text NOT NULL,

@@ -88,7 +88,8 @@ export interface Entry {
   source: 'Rentvine' | 'Propertyware' | 'Sample';
   ref: string | null;
 }
-export interface ExplainedMonth { month: string; entries: Entry[] }
+/** `partial`: fees and repairs not copied yet (Propertyware months before the key may read them). */
+export interface ExplainedMonth { month: string; entries: Entry[]; partial?: boolean }
 
 export interface Portfolio {
   id: string;

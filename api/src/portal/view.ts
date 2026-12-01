@@ -3,7 +3,7 @@
 // The output matches the page's Portfolio type (src/portfolio/data.ts).
 
 import { permissions, tenantLabel, type Role } from './access';
-import { billLabel, type LedgerSummary } from './ledger';
+import { billLabel, type ExplainedMonth, type LedgerSummary } from './ledger';
 import type { PortfolioData, PortfolioHome } from './rentvine';
 
 type Style = 'ranch' | 'twostory' | 'cottage' | 'modern' | 'duplex';
@@ -57,7 +57,8 @@ export const WESTROM_CONTACT = { name: 'Westrom Group', title: 'Your property ma
 /** `added`: home id → when staff added its picture (a newer picture gets a new address, so browsers fetch it). */
 /** `street`: a street picture can be asked for any home (Street View is set up); a miss falls back to the drawing in the browser. */
 /** `ledger`: the portfolio's last 12 months from Rentvine's transactions (null until the first sweep). */
-export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street = false, ledger: LedgerSummary | null = null) {
+/** `older`: months before the move to Rentvine, from the Propertyware copy; they replace Rentvine's (empty) months. */
+export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street = false, ledger: LedgerSummary | null = null, older: ExplainedMonth[] = []) {
   const perms = permissions(role);
   const photo = (homeId: string) => `/api/portal/portfolios/${encodeURIComponent(data.id)}/photo/${encodeURIComponent(homeId)}`;
 
@@ -171,7 +172,10 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     since: data.since ? data.since.slice(0, 4) : '',
     homes, ledger: months, statements, feed, keyDates, documents, year, care,
     // Every line of each month with its Rentvine entry, for "your statement, explained".
-    explained: money && moved ? ledger!.explained : undefined,
+    explained: money && moved ? ledger!.explained.map((m) => {
+      const pw = older.find((o) => o.month === m.month);
+      return pw && pw.entries.length && !m.entries.length ? pw : m;
+    }) : undefined,
     manager: WESTROM_CONTACT,
     real: true,
     // Owner names and emails only for staff, who send the invites.
