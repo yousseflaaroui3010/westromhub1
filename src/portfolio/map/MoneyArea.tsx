@@ -265,8 +265,30 @@ function useSheet(onClose: () => void) {
 
 const DOC_ICON = { invoice: FileText, lease: ScrollText, agreement: ScrollText, statement: FileText, photos: Image } as const;
 
+/** A real line's bill: its PDF and the files attached to it, read when the proof is opened. */
+function useBillDocs(portfolioId: string, billId: string | null | undefined): { docs: DocRef[]; loading: boolean } {
+  const [got, setGot] = useState<{ billId: string; docs: DocRef[] } | null>(null);
+  useEffect(() => {
+    if (!billId) return;
+    let alive = true;
+    const done = (docs: DocRef[]) => { if (alive) setGot({ billId, docs }); };
+    fetch(`/api/portal/portfolios/${encodeURIComponent(portfolioId)}/bills/${encodeURIComponent(billId)}`, { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { pdf: string; files: { label: string; kind: string; date: string | null; href: string }[] } | null) => done(!d ? [] : [
+        { id: `bill-${billId}`, name: 'The bill (PDF)', kind: 'statement', href: d.pdf },
+        ...d.files.map((f, i) => ({ id: `bf-${i}`, name: f.date ? `${f.label}, ${fmtDate(f.date, { month: 'short', day: 'numeric' })}` : f.label, kind: (f.kind === 'photo' ? 'photos' : 'invoice') as DocRef['kind'], href: f.href })),
+      ]))
+      .catch(() => done([]));
+    return () => { alive = false; };
+  }, [portfolioId, billId]);
+  if (!billId) return { docs: [], loading: false };
+  return got?.billId === billId ? { docs: got.docs, loading: false } : { docs: [], loading: true };
+}
+
 function EvidenceSheet({ line, month, portfolio, onClose, onDoc }: { line: Line; month: BookMonth; portfolio: Portfolio; onClose: () => void; onDoc: (d: DocRef) => void }) {
   const ref = useSheet(onClose);
+  const bill = useBillDocs(portfolio.id, portfolio.real ? line.billId : null);
+  const docs = [...line.docs, ...bill.docs];
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     if (!line.ref) return;
@@ -307,16 +329,22 @@ function EvidenceSheet({ line, month, portfolio, onClose, onDoc }: { line: Line;
           ))}
         </ol>
 
-        {line.docs.length > 0 && (
+        {(docs.length > 0 || bill.loading) && (
           <>
             <h4 className="mx-sheet-h">Documents</h4>
-            <ul className="mx-docs">
-              {line.docs.map((d) => {
-                const Icon = DOC_ICON[d.kind];
-                return <li key={d.id}><button type="button" onClick={() => onDoc(d)}><span className={`mx-doc-thumb is-${d.kind}`}><Icon size={20} aria-hidden="true" /></span>{d.name}</button></li>;
-              })}
-            </ul>
+            {bill.loading && !docs.length ? <p className="mx-sheet-body">Reading the bill from Rentvine…</p> : (
+              <ul className="mx-docs">
+                {docs.map((d) => {
+                  const Icon = DOC_ICON[d.kind];
+                  const inner = <><span className={`mx-doc-thumb is-${d.kind}`}><Icon size={20} aria-hidden="true" /></span>{d.name}</>;
+                  return <li key={d.id}>{d.href ? <a href={d.href} target="_blank" rel="noopener">{inner}</a> : <button type="button" onClick={() => onDoc(d)}>{inner}</button>}</li>;
+                })}
+              </ul>
+            )}
           </>
+        )}
+        {portfolio.real && line.source === 'Rentvine' && !line.billId && line.kind === 'repair' && (
+          <p className="mx-record-note">The invoice for this line can be sent to you on request: call {portfolio.manager.name.split(' ')[0]}, {portfolio.manager.phone}.</p>
         )}
       </div>
     </div>

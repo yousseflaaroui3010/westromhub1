@@ -106,12 +106,13 @@ function floorState(key: FloorKey, story: HomeStory): MilestoneState {
   return order < current ? 'done' : order === current ? 'now' : 'next';
 }
 
-export function StoryChapter({ story }: { story: HomeStory }) {
+/** `today`: the demo's fixed day, or the real one on a signed-in page. */
+export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today?: Date }) {
   const [floor, setFloor] = useState<FloorKey>(story.current);
   const [details, setDetails] = useState(false);
   const [since] = useState(lastVisit);
   // Demo: with no earlier visit, the last five days count as new.
-  const newAfter = since ?? TODAY.getTime() - 5 * 86_400_000;
+  const newAfter = since ?? today.getTime() - 5 * 86_400_000;
   useEffect(() => {
     try { localStorage.setItem(LAST_VISIT_KEY, String(Date.now())); } catch { /* private mode: nothing remembered */ }
   }, []);
@@ -128,7 +129,7 @@ export function StoryChapter({ story }: { story: HomeStory }) {
   const fresh = story.milestones.filter(isNew);
   const shown = story.milestones.filter((m) => m.floor === floor);
   const meta = FLOORS.find((f) => f.key === floor)!;
-  const day = story.turnoverStarted ? Math.max(1, Math.round((TODAY.getTime() - new Date(story.turnoverStarted).getTime()) / 86_400_000)) : null;
+  const day = story.turnoverStarted ? Math.max(1, Math.round((today.getTime() - new Date(story.turnoverStarted).getTime()) / 86_400_000)) : null;
   const onTrack = day !== null && day <= story.typicalTurnoverDays;
   const lostCents = day !== null ? Math.round((story.monthlyRentCents * 12 * day) / 365) : 0;
 

@@ -32,6 +32,19 @@ export function shortName(name: string): string {
   return out.slice(0, 16);
 }
 
+/** A turnover file in an owner's words, never its file name (which can carry a tenant's name). Null: not for owners. */
+export function turnFileLabel(name: string): { label: string; kind: string } | null {
+  const n = name.toLowerCase();
+  if (/(applica|screen|credit|background|driver|licen[cs]e|ssn|social security|pay ?stub|bank|id card|passport)/.test(n)) return null;
+  if (/(move.?out|walk|inspection|zinspector|condition)/.test(n)) return { label: 'Move-out walk report', kind: 'walk' };
+  if (/(deposit|disposition|itemi[sz])/.test(n)) return { label: 'Deposit letter', kind: 'deposit' };
+  if (/(notice|ntv|vacate)/.test(n)) return { label: 'Notice to vacate', kind: 'notice' };
+  if (/(invoice|receipt|bid|estimate|quote|proposal)/.test(n)) return { label: 'Invoice or bid', kind: 'invoice' };
+  if (/\.(jpe?g|png|heic|webp|gif)$/.test(n) || /photo|picture|pic\b/.test(n)) return { label: 'Photo', kind: 'photo' };
+  if (/lease/.test(n)) return { label: 'Lease', kind: 'lease' };
+  return { label: 'Document', kind: 'other' };
+}
+
 function docKind(name: string): string {
   const n = name.toLowerCase();
   if (/(management agreement|pma|txr.?2201)/.test(n)) return 'agreement';
@@ -82,9 +95,16 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
           rentCents: u.rentCents ?? 0,
           lease: l ? { tenants: l.tenants.map((t) => tenantLabel(t, perms)), start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? 0 } : null,
           payments: [],
+          // Turnover dates only (no names), for the home's floors.
+          turn: u.turn ? { ...u.turn, previous: u.turn.previous ? { start: u.turn.previous.start, end: u.turn.previous.end, moveOut: u.turn.previous.moveOut } : null } : undefined,
         };
       }),
       workOrders: [],
+      // The turnover's files (documents:view), labelled by kind.
+      files: !perms.has('documents:view') ? undefined : (h.turnFiles ?? []).flatMap((f) => {
+        const t = turnFileLabel(f.name);
+        return t ? [{ ...t, date: f.created, href: `/api/portal/portfolios/${encodeURIComponent(data.id)}/files/${encodeURIComponent(f.id)}` }] : [];
+      }),
     };
   });
 

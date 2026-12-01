@@ -23,7 +23,8 @@ export type Kind = 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'de
 /** A bill on the management fee account is Westrom's fee, not a bill (owner, 2026-11-12). */
 const MANAGEMENT_FEE = /management\s+fee|mgmt\.?\s+fee/i;
 
-export interface Tx { date: string; typeId: number; amountCents: number; description: string | null; homeId: string | null; home: string | null; /** Rentvine's transaction id: the proof an owner can ask for. Missing in rows read before 2026-12-01. */ id?: string | null }
+export interface Tx { date: string; typeId: number; amountCents: number; description: string | null; homeId: string | null; home: string | null; /** Rentvine's transaction id: the proof an owner can ask for. Missing in rows read before 2026-12-01. */ id?: string | null;
+  /** The bill a repair or fee line belongs to (its PDF and attached invoices are the proof). Missing in older rows. */ billId?: string | null }
 
 export function parseTx(row: Obj): (Tx & { portfolioId: string }) | null {
   const t = unwrap(row, 'transaction');
@@ -36,6 +37,7 @@ export function parseTx(row: Obj): (Tx & { portfolioId: string }) | null {
     portfolioId, date, typeId, amountCents: Math.abs(cents(t.amount) ?? 0), id: text(t.transactionID) || null,
     description: text(t.description).slice(0, 160) || null,
     homeId: text(prop.propertyID) || null, home: text(prop.address ?? prop.name).slice(0, 120) || null,
+    billId: /^\d{1,12}$/.test(text(t.billID)) ? text(t.billID) : null,
   };
 }
 
@@ -48,7 +50,7 @@ export function kindOf(t: Tx): { sign: 1 | -1; kind: Kind } {
 export const billLabel = (d: string | null) => (!d || /^(uploaded )?invoice$/i.test(d.trim()) ? 'Invoice paid' : d);
 
 /** One line of a month, in an owner's words, with where it came from. */
-export interface Entry { date: string; kind: Kind; sign: 1 | -1; amountCents: number; home: string | null; label: string; source: 'Rentvine' | 'Propertyware'; ref: string | null }
+export interface Entry { date: string; kind: Kind; sign: 1 | -1; amountCents: number; home: string | null; label: string; source: 'Rentvine' | 'Propertyware'; ref: string | null; billId?: string | null }
 /** `partial`: some kinds of lines are not available yet (Propertyware fees and repairs before the key may read them). */
 export interface ExplainedMonth { month: string; entries: Entry[]; partial?: boolean }
 const MAX_ENTRIES = 150;
@@ -99,7 +101,7 @@ export function summarize(txs: Tx[], now = Date.now()): LedgerSummary {
     if (!m) continue;
     const { sign, kind } = kindOf(t);
     const c = sign * t.amountCents;
-    lines.get(m.month)!.push({ date: t.date, kind, sign, amountCents: t.amountCents, home: t.home, label: entryLabel(t, kind, sign), source: 'Rentvine', ref: t.id ?? null });
+    lines.get(m.month)!.push({ date: t.date, kind, sign, amountCents: t.amountCents, home: t.home, label: entryLabel(t, kind, sign), source: 'Rentvine', ref: t.id ?? null, billId: t.billId ?? null });
     if (kind === 'rent') m.rentCents += c;
     else if (kind === 'other') m.otherInCents += c;
     else if (kind === 'owner in') m.ownerInCents += c;

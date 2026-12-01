@@ -194,7 +194,8 @@ export function Experience({ portfolio, perms, firstName, people, access, drawer
   });
 
   const st = stations.find((s) => s.key === shown) ?? null;
-  const turning = portfolio.homes.find((h) => ['ready', 'market', 'moveout', 'movein'].includes(floorOf(h))) ?? null;
+  const today = portfolio.real ? new Date() : TODAY;
+  const turning = portfolio.homes.find((h) => ['ready', 'market', 'moveout', 'movein'].includes(floorOf(h, today))) ?? null;
 
   return (
     <>
@@ -213,9 +214,9 @@ export function Experience({ portfolio, perms, firstName, people, access, drawer
               <>
                 <div className="mx-home-view-head is-solo">
                   <h3 className="mx-home-view-addr">{turning.address}</h3>
-                  <p className="mx-home-view-sub">Between tenants · {floorName(floorOf(turning))}</p>
+                  <p className="mx-home-view-sub">{floorOf(turning, today) === 'moveout' ? 'Tenant moving out' : 'Between tenants'} · {floorName(floorOf(turning, today))}</p>
                 </div>
-                <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, portfolio.real ? new Date() : TODAY, !!portfolio.real)} /></div>
+                <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.melds })} today={today} /></div>
               </>
             )}
             {st.key === 'repairs' && <RepairsArea portfolio={portfolio} />}

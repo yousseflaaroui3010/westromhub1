@@ -18,13 +18,20 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 5;
+export const SNAPSHOT_VERSION = 6;
+export const LISTS_VERSION = 2;
+
+/** A record's files as a list, whatever wrapper Rentvine answered with. */
+export function fileList(answer: unknown): Obj[] {
+  return Array.isArray(answer) ? answer as Obj[]
+    : ['contents', 'files', 'items', 'data'].map((k) => (answer as Obj | null)?.[k]).find(Array.isArray) as Obj[] | undefined ?? rows(answer);
+}
 
 export const RENTVINE_CDN = 'https://cdn.rentvine.com/';
 const PORTFOLIO_TYPE = '11';
 // Rentvine object types (Rentvine support, as used by the deposit dashboard): a
 // single-family home keeps its files on the unit (7), others on the property (6).
-const UNIT_TYPE = '7', PROPERTY_TYPE = '6';
+const UNIT_TYPE = '7', PROPERTY_TYPE = '6', LEASE_TYPE = '4';
 const IMAGE_NAME = /\.(jpe?g|png|webp|gif|avif)$/i;
 
 /** The first picture among a record's files (folders and other records' files left out). */
@@ -41,7 +48,7 @@ function firstImage(answer: unknown, objectId: string, objectType: string): stri
 }
 
 /** One record's files: the attachments path first, the paths listing as the fallback (as the deposit dashboard reads them). */
-async function recordFiles(api: RvApi, objectId: string, objectType: string): Promise<unknown> {
+export async function recordFiles(api: RvApi, objectId: string, objectType: string): Promise<unknown> {
   try { return await api.get(`files/attachments/${objectType}/${encodeURIComponent(objectId)}`); }
   catch { return api.get('paths/1/contents', { objectID: objectId, objectTypeID: objectType }); }
 }
@@ -68,13 +75,19 @@ export interface PropertyRow {
   yearBuilt: number | null; since: string | null;
 }
 export interface UnitRow { id: string; propertyId: string; label: string; beds: number | null; baths: number | null; sqft: number | null; rentCents: number | null; depositCents: number | null }
-export interface LeaseRow { unitId: string; start: string | null; end: string | null; monthToMonth: boolean; rentCents: number | null; depositCents: number | null; tenants: string[] }
+/** `primary`: Rentvine's primary lease status (1 pending, 2 active, 3 closed). The dates drive the home's floors. */
+export interface LeaseRow {
+  unitId: string; start: string | null; end: string | null; monthToMonth: boolean; rentCents: number | null; depositCents: number | null; tenants: string[];
+  id?: string; primary?: number; moveIn?: string | null; moveOut?: string | null; expectedMoveOut?: string | null; notice?: string | null; closed?: string | null;
+}
 /** One Rentvine listing (active or not): its unit and, when it has one, its main picture on cdn.rentvine.com. */
-export interface ListingRow { unitId: string; listingId: string; photo: string | null }
+export interface ListingRow { unitId: string; listingId: string; photo: string | null; advertised?: string | null; available?: string | null; active?: boolean }
 export interface Lists {
   portfolios: PortfolioRow[]; owners: OwnerRow[]; properties: PropertyRow[]; units: UnitRow[]; leases: LeaseRow[];
   /** Missing in lists saved before 2026-11-16: those are read again. */
   listings?: ListingRow[];
+  /** Shape version of these lists: 2 adds pending and closed leases and the turnover dates. */
+  v?: number;
 }
 
 export function parseListing(row: Obj): ListingRow | null {
@@ -82,7 +95,11 @@ export function parseListing(row: Obj): ListingRow | null {
   if (!unitId) return null;
   const img = (row.image ?? {}) as Obj;
   const url = text(img.large ?? img.medium ?? img.small);
-  return { unitId, listingId: text((row.listing as Obj | undefined)?.propertyListingID), photo: url.startsWith(RENTVINE_CDN) ? url : null };
+  const l = (row.listing ?? {}) as Obj;
+  return {
+    unitId, listingId: text(l.propertyListingID), photo: url.startsWith(RENTVINE_CDN) ? url : null,
+    advertised: day(l.advertisedDate), available: day(l.availabilityDate), active: l.isActive === undefined ? undefined : yes(l.isActive),
+  };
 }
 
 export function parsePortfolio(row: Obj): PortfolioRow | null {
@@ -143,6 +160,9 @@ export function parseLease(row: Obj): LeaseRow | null {
     unitId, start: day(l.startDate), end: day(l.endDate), monthToMonth: yes(l.isMonthToMonth),
     rentCents: cents(unit.rent ?? l.rent ?? l.rentAmount), depositCents: cents(unit.deposit ?? l.deposit),
     tenants: (rawTenants as Obj[]).map((t) => text(unwrap(t, 'contact').name ?? t.name)).filter(Boolean).slice(0, 6),
+    id: text(l.leaseID ?? l.id) || undefined, primary: num(l.primaryLeaseStatusID) ?? undefined,
+    moveIn: day(l.moveInDate), moveOut: day(l.moveOutDate), expectedMoveOut: day(l.expectedMoveOutDate),
+    notice: day(l.noticeDate ?? l.noticeGivenDate), closed: day(l.closedDate),
   };
 }
 
@@ -152,10 +172,18 @@ export async function loadLists(api: RvApi): Promise<Lists> {
   const owners = keep(await api.pages('owners', {}, 80), parseOwner);
   const properties = keep(await api.pages('properties', {}, 100), parseProperty);
   const units = keep(await api.pages('properties/units/export', {}, 120), parseUnit);
-  const leases = keep(await api.pages('leases/export', { 'primaryLeaseStatusIDs[]': '2' }, 120), parseLease);
+  const leases = keep(await api.pages('leases/export', { 'primaryLeaseStatusIDs[]': '2' }, 120), parseLease).map((l) => ({ ...l, primary: l.primary ?? 2 }));
+  // For the homes' floors: leases signed but not started (the next tenant), and
+  // leases closed in the last 13 months (the move-out a turnover starts from).
+  // Optional: a refusal leaves the floors to what the active leases say.
+  try {
+    leases.push(...keep(await api.pages('leases/export', { 'primaryLeaseStatusIDs[]': '1' }, 20), parseLease).map((l) => ({ ...l, primary: l.primary ?? 1 })));
+    const since = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
+    leases.push(...keep(await api.pages('leases/export', { 'primaryLeaseStatusIDs[]': '3', dateTimeModifiedMin: since }, 60), parseLease).map((l) => ({ ...l, primary: l.primary ?? 3 })));
+  } catch { /* active leases only */ }
   // Every listing, active or not, with its main picture (as the deposit dashboard's Homes to market reads them).
   const listings = keep(await api.pages('properties/listings/search', {}, 60), parseListing);
-  return { portfolios, owners, properties, units, leases, listings };
+  return { portfolios, owners, properties, units, leases, listings, v: LISTS_VERSION };
 }
 
 /** `photos`: homes with a picture on their Rentvine listing. */
@@ -180,9 +208,17 @@ export function catalog(lists: Lists): CatalogEntry[] {
 
 // ── One portfolio ───────────────────────────────────────────────────────────
 
+/** A unit's turnover facts, all dates (no names): the notice and move-out, the last tenancy, the next lease, the listing. */
+export interface UnitTurn {
+  notice: string | null; expectedMoveOut: string | null;
+  previous: { start: string | null; end: string | null; moveOut: string | null; leaseId: string | null } | null;
+  next: { start: string | null; moveIn: string | null } | null;
+  listing: { advertised: string | null; available: string | null; active: boolean } | null;
+}
 export interface PortfolioUnit {
   id: string; label: string; beds: number | null; baths: number | null; sqft: number | null; rentCents: number | null;
-  lease: { tenants: string[]; start: string | null; end: string | null; monthToMonth: boolean; depositCents: number | null } | null;
+  lease: { tenants: string[]; start: string | null; end: string | null; monthToMonth: boolean; depositCents: number | null; moveIn?: string | null } | null;
+  turn?: UnitTurn;
 }
 export interface PortfolioHome {
   id: string; address: string; city: string; state: string; zip: string; county: string; yearBuilt: number | null;
@@ -191,6 +227,8 @@ export interface PortfolioHome {
   photoFile?: { kind: 'listing' | 'file'; id: string } | null; marketLowCents: number | null; marketHighCents: number | null;
   /** PropertyMeld requests of the last 12 months (undefined: PropertyMeld is not set up). */
   melds?: Meld[];
+  /** Files on the leases and units of a home in turnover (move-out walk, photos, deposit letter, invoices). */
+  turnFiles?: { id: string; name: string; created: string | null }[];
 }
 export interface PortfolioData {
   id: string; name: string; since: string | null;
@@ -234,16 +272,27 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
   if (!pf) throw new Error('That portfolio is not in Rentvine.');
   const notes: string[] = [];
   const emailOf = new Map(lists.owners.map((o) => [o.contactId, o.email]));
-  const leaseOf = new Map(lists.leases.map((l) => [l.unitId, l]));
+  const leaseOf = new Map(lists.leases.filter((l) => (l.primary ?? 2) === 2).map((l) => [l.unitId, l]));
+  const latest = <T,>(rows: T[], key: (l: T) => string | null | undefined): T | undefined => [...rows].sort((a, b) => (key(b) ?? '').localeCompare(key(a) ?? ''))[0];
   const props = lists.properties.filter((p) => p.portfolioId === portfolioId);
 
   const homes: PortfolioHome[] = [];
   for (const p of props) {
     const units: PortfolioUnit[] = lists.units.filter((u) => u.propertyId === p.id).map((u) => {
       const l = leaseOf.get(u.id);
+      const closed = latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 3), (x) => x.moveOut ?? x.closed ?? x.end);
+      const pending = latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 1), (x) => x.start);
+      const listing = latest((lists.listings ?? []).filter((x) => x.unitId === u.id), (x) => x.advertised ?? x.available);
+      const turn: UnitTurn = {
+        notice: l?.notice ?? null, expectedMoveOut: l?.expectedMoveOut ?? null,
+        previous: closed ? { start: closed.moveIn ?? closed.start, end: closed.end, moveOut: closed.moveOut ?? closed.closed ?? null, leaseId: closed.id ?? null } : null,
+        next: pending ? { start: pending.start, moveIn: pending.moveIn ?? null } : null,
+        listing: listing && (listing.advertised || listing.available) ? { advertised: listing.advertised ?? null, available: listing.available ?? null, active: listing.active !== false } : null,
+      };
       return {
-        id: u.id, label: u.label, beds: u.beds, baths: u.baths, sqft: u.sqft, rentCents: l?.rentCents ?? u.rentCents,
-        lease: l ? { tenants: l.tenants, start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? u.depositCents } : null,
+        id: u.id, label: u.label, beds: u.beds, baths: u.baths, sqft: u.sqft, rentCents: l?.rentCents ?? pending?.rentCents ?? u.rentCents,
+        lease: l ? { tenants: l.tenants, start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? u.depositCents, moveIn: l.moveIn ?? null } : null,
+        turn,
       };
     });
     // The home's picture, in the order the deposit dashboard looks: the listing's
@@ -289,7 +338,32 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
       try { homeMelds = (await melds(p.address, p.city)) ?? undefined; }
       catch (err) { notes.push(`PropertyMeld could not be read for ${p.address} (${err instanceof Error ? err.message.slice(0, 80) : 'error'}).`); }
     }
-    homes.push({ id: p.id, address: p.address, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, units, photoUrl, photoFile, marketLowCents, marketHighCents, melds: homeMelds });
+    // A home in turnover: the files on the lease that ended (or is ending) and on the unit, since a little before the notice.
+    let turnFiles: PortfolioHome['turnFiles'];
+    for (const u of units) {
+      const t = u.turn;
+      const inTurn = t && (!u.lease || t.notice || t.expectedMoveOut || t.next);
+      if (!inTurn) continue;
+      const from = [t.notice, t.previous?.moveOut, t.expectedMoveOut].filter(Boolean).sort()[0];
+      const after = from ? new Date(Date.parse(`${from}T12:00:00Z`) - 45 * 86_400_000).toISOString().slice(0, 10) : null;
+      const records: [string, string][] = [];
+      const leaseId = u.lease ? leaseOf.get(u.id)?.id : t.previous?.leaseId;
+      if (leaseId && /^\d{1,12}$/.test(leaseId)) records.push([leaseId, LEASE_TYPE]);
+      records.push([u.id, UNIT_TYPE]);
+      for (const [oid, otype] of records) {
+        try {
+          const answer = await recordFiles(api, oid, otype);
+          const list = Array.isArray(answer) ? answer as Obj[]
+            : ['contents', 'files', 'items', 'data'].map((k) => (answer as Obj | null)?.[k]).find(Array.isArray) as Obj[] | undefined ?? rows(answer);
+          for (const r of list) {
+            const f = parseFile(r, oid, otype);
+            if (f && /^\d{1,12}$/.test(f.id) && (!after || (f.created ?? '') >= after)) (turnFiles ??= []).push(f);
+          }
+        } catch { /* no files for this record */ }
+      }
+    }
+    if (turnFiles) turnFiles = [...new Map(turnFiles.map((f) => [f.id, f])).values()].sort((a, b) => (b.created ?? '').localeCompare(a.created ?? '')).slice(0, 30);
+    homes.push({ id: p.id, address: p.address, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, units, photoUrl, photoFile, marketLowCents, marketHighCents, melds: homeMelds, turnFiles });
   }
 
   let statements: PortfolioData['statements'] = [];

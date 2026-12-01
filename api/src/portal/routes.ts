@@ -25,8 +25,11 @@ import { imageType } from './image';
 import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
 import type { MeldReader } from './meld';
 import type { StreetView } from './streetview';
-import { buildPortfolio, catalog, loadLists, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
-import { viewFor } from './view';
+import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
+
+/** Rentvine object type of a bill (its attached invoices are listed under it). */
+const BILL_TYPE = '5';
+import { turnFileLabel, viewFor } from './view';
 import { propertywareMonths } from '../propertyware/months';
 
 export interface PortalDeps {
@@ -163,7 +166,7 @@ export function portalRoutes(deps: PortalDeps) {
 
   async function lists(api: RvApi): Promise<Lists> {
     const cached = (await sql<{ data: Lists; fetched_at: Date }[]>`SELECT data, fetched_at FROM portal_cache WHERE name = 'lists'`)[0];
-    if (cached && cached.data.listings && now() - cached.fetched_at.getTime() < LISTS_FRESH_MS) return cached.data;
+    if (cached && cached.data.listings && cached.data.v === LISTS_VERSION && now() - cached.fetched_at.getTime() < LISTS_FRESH_MS) return cached.data;
     const fresh = await loadLists(api);
     await sql`INSERT INTO portal_cache (name, data, fetched_at) VALUES ('lists', ${sql.json(fresh as never)}, now())
               ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`;
@@ -488,21 +491,99 @@ export function portalRoutes(deps: PortalDeps) {
 
   app.get('/portfolios/:id/files/:file', async (c) => {
     const g = await gate(c, 'documents:view'); if ('fail' in g) return g.fail;
-    const file = (await snapshot(g.id))?.data?.files.find((f) => f.id === c.req.param('file'));
+    const data = (await snapshot(g.id))?.data;
+    const wanted = c.req.param('file');
+    // The portfolio's files, or a turnover file an owner may see (screening and ID files never are).
+    const file = data?.files.find((f) => f.id === wanted)
+      ?? data?.homes.flatMap((h) => h.turnFiles ?? []).find((f) => f.id === wanted && turnFileLabel(f.name));
     if (!file || !/^\d{1,12}$/.test(file.id)) return apiError(c, 404, 'not_found', 'Not found.');
     const api = await deps.rentvine();
     if (!api) return apiError(c, 503, 'unavailable', 'Documents are not available right now.');
     try {
       const { bytes, type } = await serial(() => api.download(`files/${file.id}/download`));
       if (bytes.byteLength > 60 * 1024 * 1024) return apiError(c, 502, 'file_failed', 'The file is too large.');
-      await audit(c, 'download', g.user.id, g.id, file.name);
-      const safe = file.name.replace(/[^\w .()-]/g, '_').slice(0, 120) || 'document';
+      // A turnover file goes out under its label, never its stored name (it can carry the tenant's name).
+      const fromTurn = !data?.files.some((f) => f.id === file.id);
+      const ext = file.name.match(/\.[a-z0-9]{2,5}$/i)?.[0] ?? '';
+      const shown = fromTurn ? `${turnFileLabel(file.name)!.label}${file.created ? ` ${file.created}` : ''}${ext}` : file.name;
+      await audit(c, 'download', g.user.id, g.id, shown);
+      const safe = shown.replace(/[^\w .()-]/g, '_').slice(0, 120) || 'document';
       return c.body(bytes, 200, {
         'Content-Type': /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${safe}"`, 'Cache-Control': 'private, no-store',
       });
     } catch (err) {
       logFailure(c, 'portal_file', err);
+      return apiError(c, 502, 'file_failed', 'Rentvine did not send the file.');
+    }
+  });
+
+  // ── The proof behind a repair or fee line: its bill (PDF) and the files attached to it ──
+  // Money roles only, and only for a bill one of this portfolio's own ledger lines points to.
+  const billFiles = new Map<string, { at: number; files: { id: string; name: string; created: string | null }[] }>();
+  async function billGate(c: Context) {
+    const g = await gate(c, 'money:view'); if ('fail' in g) return { fail: g.fail! };
+    const bill = c.req.param('bill') ?? '';
+    if (!/^\d{1,12}$/.test(bill)) return { fail: apiError(c, 404, 'not_found', 'Not found.') };
+    const txs = (await sql<{ rows: Tx[] }[]>`SELECT rows FROM portal_ledger WHERE portfolio_id = ${g.id}`)[0]?.rows ?? [];
+    if (!txs.some((t) => t.billId === bill)) return { fail: apiError(c, 404, 'not_found', 'Not found.') };
+    const api = await deps.rentvine();
+    if (!api) return { fail: apiError(c, 503, 'unavailable', 'Documents are not available right now.') };
+    return { ...g, bill, api };
+  }
+  async function filesOfBill(api: RvApi, bill: string) {
+    const hit = billFiles.get(bill);
+    if (hit && now() - hit.at < 10 * 60_000) return hit.files;
+    const answer = await serial(() => recordFiles(api, bill, BILL_TYPE));
+    const files = fileList(answer).map((r) => parseFile(r, bill, BILL_TYPE)).filter((f): f is NonNullable<ReturnType<typeof parseFile>> => !!f && /^\d{1,12}$/.test(f.id) && !!turnFileLabel(f.name));
+    billFiles.set(bill, { at: now(), files });
+    return files;
+  }
+  const billLabelOf = (name: string) => { const t = turnFileLabel(name)!; return t.kind === 'photo' ? t : { label: 'Invoice', kind: 'invoice' }; };
+
+  app.get('/portfolios/:id/bills/:bill', async (c) => {
+    const g = await billGate(c); if ('fail' in g) return g.fail;
+    try {
+      const files = await filesOfBill(g.api, g.bill);
+      return c.json({
+        pdf: `/api/portal/portfolios/${g.id}/bills/${g.bill}/pdf`,
+        files: files.map((f) => ({ ...billLabelOf(f.name), date: f.created, href: `/api/portal/portfolios/${g.id}/bills/${g.bill}/files/${f.id}` })),
+      });
+    } catch (err) {
+      logFailure(c, 'portal_bill', err);
+      return c.json({ pdf: `/api/portal/portfolios/${g.id}/bills/${g.bill}/pdf`, files: [] });
+    }
+  });
+
+  app.get('/portfolios/:id/bills/:bill/pdf', async (c) => {
+    const g = await billGate(c); if ('fail' in g) return g.fail;
+    try {
+      const { bytes } = await serial(() => g.api.download(`accounting/bills/${g.bill}/print`));
+      if (bytes.byteLength > 30 * 1024 * 1024) return apiError(c, 502, 'file_failed', 'The bill is too large.');
+      await audit(c, 'bill', g.user.id, g.id, g.bill);
+      return c.body(bytes, 200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="bill-${g.bill}.pdf"`, 'Cache-Control': 'private, no-store' });
+    } catch (err) {
+      logFailure(c, 'portal_bill_pdf', err);
+      return apiError(c, 502, 'file_failed', 'Rentvine did not send the bill.');
+    }
+  });
+
+  app.get('/portfolios/:id/bills/:bill/files/:file', async (c) => {
+    const g = await billGate(c); if ('fail' in g) return g.fail;
+    try {
+      const file = (await filesOfBill(g.api, g.bill)).find((f) => f.id === c.req.param('file'));
+      if (!file) return apiError(c, 404, 'not_found', 'Not found.');
+      const { bytes, type } = await serial(() => g.api.download(`files/${file.id}/download`));
+      if (bytes.byteLength > 60 * 1024 * 1024) return apiError(c, 502, 'file_failed', 'The file is too large.');
+      const ext = file.name.match(/\.[a-z0-9]{2,5}$/i)?.[0] ?? '';
+      const shown = `${billLabelOf(file.name).label}${file.created ? ` ${file.created}` : ''}${ext}`.replace(/[^\w .()-]/g, '_');
+      await audit(c, 'download', g.user.id, g.id, shown);
+      return c.body(bytes, 200, {
+        'Content-Type': /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${shown}"`, 'Cache-Control': 'private, no-store',
+      });
+    } catch (err) {
+      logFailure(c, 'portal_bill_file', err);
       return apiError(c, 502, 'file_failed', 'Rentvine did not send the file.');
     }
   });
