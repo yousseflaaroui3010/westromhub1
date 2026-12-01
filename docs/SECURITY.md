@@ -155,7 +155,9 @@ private Postgres, then re-reads what changed once a week while the key works
   Remove the rows to stop the archive.
 - **Requests:** GET only, one every 250 ms, 500 records a page; redirects are
   refused so the key headers never reach another host; 429/5xx back off; 403
-  on one list is recorded and the others go on; 401 stops the run.
+  on one list is recorded, the others go on, and the list is asked again each
+  run (one request), so granting the permission on the key is enough; 401
+  stops the run. The archive is complete only when every list is copied.
 - **What is copied:** portfolios, buildings, leases, GL accounts, vendors,
   work orders, the general ledger, owner contributions and draws, bills, bill
   payments, vendor checks, lease charges, payments, refunds, credit memos,
