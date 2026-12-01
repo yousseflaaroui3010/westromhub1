@@ -67,7 +67,11 @@ export default function PortfolioPreview() {
       {!portfolio ? (
         <Denied name={portfolioById(portfolioId)?.name ?? 'This portfolio'} onBack={() => go({ p: null })} />
       ) : mapView ? (
-        <Experience key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} role={role!} firstName={firstName} members={MEMBERSHIPS} />
+        <Experience
+          key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} firstName={firstName}
+          people={MEMBERSHIPS.filter((m) => m.portfolioId === portfolio.id).length}
+          access={<Access portfolio={portfolio} members={MEMBERSHIPS} perms={perms} role={role!} />}
+        />
       ) : (
         <>
           <Hero portfolio={portfolio} firstName={firstName} perms={perms} role={role!} />

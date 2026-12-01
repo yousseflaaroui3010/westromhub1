@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ArrowUpRight, CalendarClock, FileText, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CalendarClock, FileText, Search, X } from 'lucide-react';
 import type { Permission } from '../access';
 type Perms = ReadonlySet<Permission>;
 import type { Home, Portfolio } from '../data';
 import { HomePicture, homeLine } from '../sections';
-import { daysFromToday, fmtDate, fmtMonth, money } from '../ui';
+import { FLOORS, StoryChapter, type FloorKey } from '../story';
+import { TODAY, daysFromToday, fmtDate, fmtMonth, money } from '../ui';
+import { floorName, floorOf, storyFor } from './homeStory';
 
 /* ---------------- The filter bar every area shares ---------------- */
 
@@ -115,10 +117,43 @@ const count = <T,>(rows: T[], pred: (r: T) => boolean) => rows.filter(pred).leng
 
 const HOME_STATE = (h: Home) => h.units.some((u) => u.status === 'vacant' || u.status === 'make-ready') ? 'empty' : h.units.some((u) => u.status === 'renewal') ? 'renewal' : 'rented';
 
+/** A tiny house of floors: the current one lit, the ones lived through softly on. */
+export function MiniFloors({ current }: { current: FloorKey }) {
+  const at = FLOORS.findIndex((f) => f.key === current);
+  return (
+    <span className="mx-mini" aria-hidden="true">
+      <i className="mx-mini-roof" />
+      {[...FLOORS].reverse().map((f) => {
+        const i = FLOORS.findIndex((x) => x.key === f.key);
+        return <i key={f.key} className={i < at ? 'is-done' : i === at ? 'is-now' : ''} />;
+      })}
+    </span>
+  );
+}
+
 export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; perms: Perms; onOpen: (h: Home) => void }) {
   const f = useFilters();
+  const [chosen, setChosen] = useState<Home | null>(null);
+  const today = portfolio.real ? new Date() : TODAY;
   const homes = portfolio.homes;
   const shown = homes.filter((h) => (f.chip === 'all' || HOME_STATE(h) === f.chip) && matches(f.query, h.address, h.city, h.zip, h.county));
+
+  const choose = (h: Home) => { setChosen(h); document.querySelector('.mx-area')?.scrollTo({ top: 180, behavior: 'smooth' }); };
+  if (chosen) {
+    const story = storyFor(chosen, today, !!portfolio.real);
+    return (
+      <div className="mx-home-view">
+        <div className="mx-home-view-head">
+          <button type="button" className="mx-link mx-crumb" onClick={() => setChosen(null)}><ArrowLeft size={15} aria-hidden="true" /> All homes</button>
+          <h3 className="mx-home-view-addr">{chosen.address}</h3>
+          <p className="mx-home-view-sub">{[chosen.city, floorName(story.current)].filter(Boolean).join(' · ')}</p>
+          <button type="button" className="mx-btn is-quiet" onClick={() => onOpen(chosen)}>Home details <ArrowUpRight size={15} aria-hidden="true" /></button>
+        </div>
+        <div className="mx-embed is-navy"><StoryChapter key={chosen.id} story={story} /></div>
+      </div>
+    );
+  }
+
   return (
     <>
       <FilterBar
@@ -132,17 +167,24 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
       />
       {shown.length ? (
         <ul className="mx-homes">
-          {shown.map((h, i) => (
-            <li key={h.id} style={{ ['--i' as string]: i }}>
-              <button type="button" className="mx-home" onClick={() => onOpen(h)} aria-label={`Open ${h.address}`}>
-                <span className={`mx-home-state is-${HOME_STATE(h)}`}>{HOME_STATE(h) === 'empty' ? 'Between tenants' : HOME_STATE(h) === 'renewal' ? 'Renewing' : 'Rented'}</span>
-                <HomePicture home={h} perms={perms} className="mx-home-pic" />
-                <span className="mx-home-addr">{h.address}</span>
-                <span className="mx-home-line">{homeLine(h, perms)}</span>
-                <span className="mx-home-open">Open <ArrowUpRight size={14} aria-hidden="true" /></span>
-              </button>
-            </li>
-          ))}
+          {shown.map((h, i) => {
+            const floor = floorOf(h);
+            return (
+              <li key={h.id} style={{ ['--i' as string]: i }}>
+                <button type="button" className="mx-home" onClick={() => choose(h)} aria-label={`${h.address}: ${floorName(floor)}. Open its story`}>
+                  <span className={`mx-home-state is-${HOME_STATE(h)}`}>{HOME_STATE(h) === 'empty' ? 'Between tenants' : HOME_STATE(h) === 'renewal' ? 'Renewing' : 'Rented'}</span>
+                  <HomePicture home={h} perms={perms} className="mx-home-pic" />
+                  <span className="mx-home-addr">{h.address}</span>
+                  <span className="mx-home-line">{homeLine(h, perms)}</span>
+                  <span className="mx-home-foot">
+                    <MiniFloors current={floor} />
+                    <span className="mx-home-floor"><small>Now</small>{floorName(floor)}</span>
+                    <span className="mx-home-open">Its story <ArrowUpRight size={14} aria-hidden="true" /></span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : <Empty onReset={f.reset}>No home matches.</Empty>}
     </>

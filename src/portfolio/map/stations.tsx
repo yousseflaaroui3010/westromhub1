@@ -2,6 +2,7 @@ import type { Permission } from '../access';
 type Perms = ReadonlySet<Permission>;
 import type { Portfolio } from '../data';
 import { DEMO_STORY } from '../story';
+import { floorName, floorOf } from './homeStory';
 import { TODAY, daysFromToday, fmtDate, money } from '../ui';
 import { totals, type BookMonth } from './book';
 
@@ -28,7 +29,7 @@ export const HUES: Record<StationKey, string> = {
   news: '#a8170f', ahead: '#6a4c7a', papers: '#1d3557', access: '#2f6f6a',
 };
 
-export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number): Station[] {
+export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number | null): Station[] {
   const units = p.homes.flatMap((h) => h.units);
   const rented = units.filter((u) => u.status === 'occupied' || u.status === 'renewal').length;
   const turning = p.homes.find((h) => h.units.some((u) => u.status === 'vacant' || u.status === 'make-ready'));
@@ -37,15 +38,16 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
   const openFixes = (p.care?.melds.filter((m) => m.open).length ?? 0) + p.homes.flatMap((h) => h.workOrders).filter((w) => w.state !== 'done').length;
   const fresh = p.feed.filter((f) => f.isNew);
   const next = [...p.keyDates].filter((k) => daysFromToday(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
-  const storyDay = DEMO_STORY.turnoverStarted ? Math.max(1, Math.round((TODAY.getTime() - new Date(DEMO_STORY.turnoverStarted).getTime()) / 86_400_000)) : null;
+  const demoTurn = !p.real && turning?.address === DEMO_STORY.address;
+  const storyDay = demoTurn && DEMO_STORY.turnoverStarted ? Math.max(1, Math.round((TODAY.getTime() - new Date(DEMO_STORY.turnoverStarted).getTime()) / 86_400_000)) : null;
 
   const all: (Station & { perm: string; show: boolean })[] = [
-    { key: 'homes', perm: 'homes:view', show: true, name: 'Homes', status: units.length === 1 ? (rented ? 'Rented' : 'Not rented') : `${rented} of ${units.length} rented`, news: 0, newsKey: '', hue: HUES.homes },
+    { key: 'homes', perm: 'homes:view', show: p.homes.length > 0, name: 'Homes', status: units.length === 1 ? (rented ? 'Rented' : 'Not rented') : `${rented} of ${units.length} rented`, news: 0, newsKey: '', hue: HUES.homes },
     {
-      key: 'story', perm: 'homes:view', show: !!turning && !p.real, name: 'Turnover', hue: HUES.story,
-      status: storyDay ? `Day ${storyDay} of ~${DEMO_STORY.typicalTurnoverDays}` : 'In progress',
+      key: 'story', perm: 'homes:view', show: !!turning, name: 'Turnover', hue: HUES.story,
+      status: storyDay ? `Day ${storyDay} of ~${DEMO_STORY.typicalTurnoverDays}` : turning ? floorName(floorOf(turning)) : '',
       progress: storyDay ? Math.min(1, storyDay / DEMO_STORY.typicalTurnoverDays) : undefined,
-      news: 3, newsKey: `story-${DEMO_STORY.current}`,
+      news: demoTurn ? 3 : 1, newsKey: `story-${turning?.id ?? ''}-${turning ? floorOf(turning) : ''}`,
       nudge: turning ? `${turning.address.split(' ').slice(1).join(' ')} is getting ready for its next tenant.` : undefined,
     },
     {
@@ -62,7 +64,7 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
     },
     { key: 'ahead', perm: 'alerts:view', show: p.keyDates.length > 0, name: 'Coming up', hue: HUES.ahead, status: next ? `Next: ${fmtDate(next.date, { month: 'short', day: 'numeric' })}` : 'Nothing soon', news: 0, newsKey: '' },
     { key: 'papers', perm: 'documents:view', show: p.documents.length > 0, name: 'Papers', hue: HUES.papers, status: `${p.documents.length} files`, news: 0, newsKey: '' },
-    { key: 'access', perm: 'members:view', show: true, name: 'Who has access', hue: HUES.access, status: `${members} ${members === 1 ? 'person' : 'people'}`, news: 0, newsKey: '' },
+    { key: 'access', perm: 'members:view', show: true, name: 'Who has access', hue: HUES.access, status: members === null ? 'Owners and helpers' : `${members} ${members === 1 ? 'person' : 'people'}`, news: 0, newsKey: '' },
   ];
   return all.filter((s) => s.show && perms.has(s.perm as Permission)).map((s): Station => ({ key: s.key, name: s.name, status: s.status, news: s.news, newsKey: s.newsKey, progress: s.progress, hue: s.hue, nudge: s.nudge }));
 }
