@@ -131,19 +131,35 @@ describe.skipIf(!url)('the archive (real Postgres, fake Propertyware)', () => {
     expect(second.calls.map((u) => u.pathname)).toEqual(['/pw/api/rest/v1/portfolios']);
   });
 
-  it('records a list the key may not read once, and still completes', async () => {
-    const pw = fakePw({ '/accounting/generalledger': ledger(2) }, { refuse: ['/bills'] });
-    const r = await archiveOnce(sql, creds, { fetchImpl: pw.impl, pace: 0, now: NOW, log: silent });
-    expect(r.refused).toEqual(['bill']);
+  it('asks once per run for a list the key may not read, and copies it once the permission is granted', async () => {
+    const data = { '/accounting/generalledger': ledger(2), '/bills': [{ id: 31, date: `${FIRST_YEAR}-05-01`, amount: 120 }] };
+    const denied = fakePw(data, { refuse: ['/bills'] });
+    const a = await archiveOnce(sql, creds, { fetchImpl: denied.impl, pace: 0, now: NOW, log: silent });
+    expect(a.refused).toEqual(['bill']);
+    expect(a.complete).toBe(false); // a list we could not read is not archived
+    expect(denied.calls.filter((u) => u.pathname.endsWith('/bills')).length).toBe(1); // not once per year
+    const granted = fakePw(data);
+    const b = await archiveOnce(sql, creds, { fetchImpl: granted.impl, pace: 0, now: NOW, log: silent });
+    expect(b.complete).toBe(true);
+    expect(granted.calls.every((u) => u.pathname.endsWith('/bills'))).toBe(true); // only what was missing
+    const [bill] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pw_record WHERE kind = 'bill'`;
+    expect(bill.n).toBe(1);
+  });
+
+  it('saves a page that lists the same record twice (seen live on lease charges)', async () => {
+    const twice = [{ id: 77, date: `${FIRST_YEAR}-02-01`, amount: 1 }, { id: 77, date: `${FIRST_YEAR}-02-01`, amount: 1 }];
+    const r = await archiveOnce(sql, creds, { fetchImpl: fakePw({ '/leases/charges': twice }).impl, pace: 0, now: NOW, log: silent });
+    expect(r.errors).toEqual([]);
     expect(r.complete).toBe(true);
-    expect(pw.calls.filter((u) => u.pathname.endsWith('/bills')).length).toBe(1); // not once per year
+    const [n] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pw_record WHERE kind = 'lease_charge'`;
+    expect(n.n).toBe(1);
   });
 
   it('never overwrites evidence: a changed record keeps its old version', async () => {
     await archiveOnce(sql, creds, { fetchImpl: fakePw({ '/accounting/generalledger': ledger(1) }).impl, pace: 0, now: NOW, log: silent });
-    await sql`UPDATE pw_archive_state SET last_refresh_at = now() - interval '8 days'`;
+    await sql`UPDATE pw_archive_state SET last_refresh_at = ${new Date(NOW.getTime() - 8 * 86_400_000)}`;
     const edited = [{ ...ledger(1)[0], glentries: [{ amount: 999 }] }];
-    const r = await archiveOnce(sql, creds, { fetchImpl: fakePw({ '/accounting/generalledger': edited }).impl, pace: 0, now: new Date(), log: silent });
+    const r = await archiveOnce(sql, creds, { fetchImpl: fakePw({ '/accounting/generalledger': edited }).impl, pace: 0, now: NOW, log: silent });
     expect(r.mode).toBe('refresh');
     const [cur] = await sql<{ body: { glentries: { amount: number }[] }; changed_at: Date | null }[]>`
       SELECT body, changed_at FROM pw_record WHERE kind = 'general_ledger'`;
@@ -156,11 +172,11 @@ describe.skipIf(!url)('the archive (real Postgres, fake Propertyware)', () => {
   it('refreshes by modification date once a week, and idles in between', async () => {
     await archiveOnce(sql, creds, { fetchImpl: fakePw({}).impl, pace: 0, now: NOW, log: silent });
     const soon = fakePw({});
-    expect((await archiveOnce(sql, creds, { fetchImpl: soon.impl, pace: 0, now: new Date(), log: silent })).mode).toBe('idle');
+    expect((await archiveOnce(sql, creds, { fetchImpl: soon.impl, pace: 0, now: NOW, log: silent })).mode).toBe('idle');
     expect(soon.calls).toHaveLength(0);
-    await sql`UPDATE pw_archive_state SET last_refresh_at = now() - interval '8 days'`;
+    await sql`UPDATE pw_archive_state SET last_refresh_at = ${new Date(NOW.getTime() - 8 * 86_400_000)}`;
     const later = fakePw({});
-    expect((await archiveOnce(sql, creds, { fetchImpl: later.impl, pace: 0, now: new Date(), log: silent })).mode).toBe('refresh');
+    expect((await archiveOnce(sql, creds, { fetchImpl: later.impl, pace: 0, now: NOW, log: silent })).mode).toBe('refresh');
     expect(later.calls).toHaveLength(LISTS.length);
     expect(later.calls.every((u) => u.searchParams.has('lastModifiedDateTimeStart'))).toBe(true);
   });

@@ -10,7 +10,8 @@
 // 'propertyware_system_id'), never a variable or git, never borrowed from any
 // other app. Every request is a GET. Redirects are refused, so the key headers
 // never go to another host. One request every PACE_MS; 429/5xx back off;
-// 403 on one list is recorded and the others go on (the key may not read it);
+// 403 on one list is recorded and the others go on (the key may not read it;
+// the list is tried again each run, so granting the permission is enough);
 // 401 stops the run.
 //
 // Stored as Propertyware sent it (one row per record id per list), minus the
@@ -175,12 +176,15 @@ const asRows = (answer: unknown): Obj[] => (Array.isArray(answer) ? (answer as O
 
 /** Write one page: keep the old body of every record that changed, then upsert. */
 export async function savePage(sql: Sql, kind: string, rows: Obj[]): Promise<number> {
-  const items = rows
-    .filter((r) => r && r.id != null)
-    .map((r) => {
-      const body = redact(r, kind) as Obj;
-      return { id: String(r.id), body, sha256: createHash('sha256').update(canonical(body)).digest('hex') };
-    });
+  // One id once per page: Propertyware can list the same record twice in a page
+  // (seen 2026-12-01 on lease charges), and one upsert may not touch a row twice.
+  const byId = new Map<string, { id: string; body: Obj; sha256: string }>();
+  for (const r of rows) {
+    if (!r || r.id == null) continue;
+    const body = redact(r, kind) as Obj;
+    byId.set(String(r.id), { id: String(r.id), body, sha256: createHash('sha256').update(canonical(body)).digest('hex') });
+  }
+  const items = [...byId.values()];
   if (!items.length) return 0;
   const payload = sql.json(items as never);
   await sql.begin(async (tx) => {
@@ -247,15 +251,17 @@ export async function archiveOnce(sql: Sql, creds: () => Promise<PropertywareCre
     RETURNING complete_at, last_refresh_at`;
   if (!state) return idle; // another worker holds the run
   const pw = propertywareClient(key, opts.fetchImpl, opts.pace);
-  const result: RunResult = { mode: state.complete_at ? 'refresh' : 'full', rows: 0, requests: 0, refused: [], errors: [], complete: !!state.complete_at };
+  const result: RunResult = { mode: 'idle', rows: 0, requests: 0, refused: [], errors: [], complete: !!state.complete_at };
   try {
-    if (!state.complete_at) {
-      const earlier = await sql<{ kind: string; win: string; status: string }[]>`
-        SELECT kind, win, status FROM pw_segment WHERE status IN ('done', 'refused')`;
-      const done = new Set(earlier.filter((r) => r.status === 'done').map((r) => `${r.kind}|${r.win}`));
-      const refusedKinds = new Set(earlier.filter((r) => r.status === 'refused').map((r) => r.kind));
-      for (const seg of segments(now.getUTCFullYear())) {
-        if (done.has(`${seg.spec.kind}|${seg.win}`) || refusedKinds.has(seg.spec.kind)) continue;
+    // 1. Copy every segment not yet done. A list the key may not read is tried
+    //    again each run (one request), so granting the permission later is enough.
+    const done = await doneSegments(sql);
+    const todo = segments(now.getUTCFullYear()).filter((seg) => !done.has(`${seg.spec.kind}|${seg.win}`));
+    if (todo.length) {
+      result.mode = 'full';
+      const refusedNow = new Set<string>();
+      for (const seg of todo) {
+        if (refusedNow.has(seg.spec.kind)) continue;
         try {
           const got = await copyList(sql, pw, seg.spec, seg.filters);
           result.rows += got.rows;
@@ -263,18 +269,25 @@ export async function archiveOnce(sql: Sql, creds: () => Promise<PropertywareCre
         } catch (err) {
           if (err instanceof PropertywareError && err.status === 401) throw err;
           const refused = err instanceof PropertywareError && err.status === 403;
-          if (refused) { refusedKinds.add(seg.spec.kind); result.refused.push(seg.spec.kind); }
+          if (refused) { refusedNow.add(seg.spec.kind); result.refused.push(seg.spec.kind); }
           else result.errors.push(`${seg.spec.kind} ${seg.win}: ${err instanceof Error ? err.message : 'error'}`);
           await mark(sql, seg.spec.kind, seg.win, refused ? 'refused' : 'error', 0, 0, err instanceof Error ? err.message : 'error');
         }
       }
       result.complete = await isComplete(sql, now);
-      if (result.complete) await sql`UPDATE pw_archive_state SET complete_at = now(), last_refresh_at = now() WHERE id = 1`;
-    } else if (!state.last_refresh_at || now.getTime() - state.last_refresh_at.getTime() >= REFRESH_EVERY_MS) {
-      const since = new Date((state.last_refresh_at ?? state.complete_at).getTime() - 24 * 3600_000).toISOString().slice(0, 19);
-      const refused = new Set((await sql<{ kind: string }[]>`SELECT DISTINCT kind FROM pw_segment WHERE status = 'refused'`).map((r) => r.kind));
+      if (result.complete && !state.complete_at) await sql`UPDATE pw_archive_state SET complete_at = ${now} WHERE id = 1`;
+      // The first pass that ends with nothing but refusals left starts the weekly refresh clock.
+      if (!result.errors.length && !state.last_refresh_at) await sql`UPDATE pw_archive_state SET last_refresh_at = ${now} WHERE id = 1`;
+    }
+    // 2. Weekly: re-read what Propertyware changed, for every list copied in full.
+    //    complete_at and last_refresh_at are written with `now` and compared with it: one clock.
+    if (state.last_refresh_at && now.getTime() - state.last_refresh_at.getTime() >= REFRESH_EVERY_MS) {
+      if (result.mode === 'idle') result.mode = 'refresh';
+      const since = new Date(state.last_refresh_at.getTime() - 24 * 3600_000).toISOString().slice(0, 19);
+      const full = fullyCopied(await doneSegments(sql), now);
+      const before = result.errors.length;
       for (const spec of LISTS) {
-        if (refused.has(spec.kind)) continue;
+        if (!full.has(spec.kind)) continue;
         try {
           result.rows += (await copyList(sql, pw, spec, { lastModifiedDateTimeStart: since })).rows;
         } catch (err) {
@@ -282,9 +295,7 @@ export async function archiveOnce(sql: Sql, creds: () => Promise<PropertywareCre
           result.errors.push(`${spec.kind} refresh: ${err instanceof Error ? err.message : 'error'}`);
         }
       }
-      if (!result.errors.length) await sql`UPDATE pw_archive_state SET last_refresh_at = now() WHERE id = 1`;
-    } else {
-      result.mode = 'idle';
+      if (result.errors.length === before) await sql`UPDATE pw_archive_state SET last_refresh_at = ${now} WHERE id = 1`;
     }
   } catch (err) {
     result.errors.push(err instanceof Error ? err.message : 'error');
@@ -300,16 +311,21 @@ export async function archiveOnce(sql: Sql, creds: () => Promise<PropertywareCre
   return result;
 }
 
-/**
- * Complete = every planned segment is done, or its list was refused (the key
- * may not read it: recorded once, its other years never tried). Read from the
- * table, so refusals from earlier runs count too.
- */
+async function doneSegments(sql: Sql): Promise<Set<string>> {
+  const rows = await sql<{ kind: string; win: string }[]>`SELECT kind, win FROM pw_segment WHERE status = 'done'`;
+  return new Set(rows.map((r) => `${r.kind}|${r.win}`));
+}
+
+/** The lists whose every segment is done. */
+function fullyCopied(done: Set<string>, now: Date): Set<string> {
+  const out = new Set(LISTS.map((l) => l.kind));
+  for (const seg of segments(now.getUTCFullYear())) if (!done.has(`${seg.spec.kind}|${seg.win}`)) out.delete(seg.spec.kind);
+  return out;
+}
+
+/** Complete = every segment of every list is done. A list the key may not read keeps the archive incomplete. */
 async function isComplete(sql: Sql, now: Date): Promise<boolean> {
-  const rows = await sql<{ kind: string; win: string; status: string }[]>`SELECT kind, win, status FROM pw_segment`;
-  const done = new Set(rows.filter((r) => r.status === 'done').map((r) => `${r.kind}|${r.win}`));
-  const refused = new Set(rows.filter((r) => r.status === 'refused').map((r) => r.kind));
-  return segments(now.getUTCFullYear()).every((s) => refused.has(s.spec.kind) || done.has(`${s.spec.kind}|${s.win}`));
+  return fullyCopied(await doneSegments(sql), now).size === LISTS.length;
 }
 
 async function mark(sql: Sql, kind: string, win: string, status: 'done' | 'refused' | 'error', rows: number, pages: number, error: string | null) {
