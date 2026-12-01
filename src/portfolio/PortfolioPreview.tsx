@@ -8,7 +8,8 @@ import {
   Access, Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, ProspectCta, ProspectHome, ProspectManifesto, SixThings, Updates,
 } from './sections';
 import { DEMO_STORY, StoryChapter } from './story';
-import { StatementsChapter } from './statements';
+import { Experience } from './map/Experience';
+import './map/map.css';
 
 const ALL_IDS = PORTFOLIOS.map((p) => p.id);
 
@@ -45,11 +46,13 @@ export default function PortfolioPreview() {
   const notMine = ALL_IDS.find((id) => !mine.includes(id));
   const firstName = session.name.split(' ')[0];
   const prospect = portfolio?.stage === 'prospect';
+  // The estate map is the owner experience; ?view=classic keeps the long page for comparison.
+  const mapView = !!portfolio && !prospect && params.get('view') !== 'classic';
 
   const chapters: { id: string; label: string }[] = !portfolio ? [] : prospect
     ? [{ id: 'homes', label: 'Your home' }, { id: 'why', label: 'Working with us' }, ...(perms.has('documents:view') ? [{ id: 'papers', label: 'Papers' }] : [])]
     : ([
-        ['homes:view', 'homes', 'Homes'], ['homes:view', 'story', 'Story'], ['money:view', 'money', 'Money'], ['money:view', 'explained', 'Statements'], ['feed:view', 'updates', 'This week'],
+        ['homes:view', 'homes', 'Homes'], ['homes:view', 'story', 'Story'], ['money:view', 'money', 'Money'], ['feed:view', 'updates', 'This week'],
         ['alerts:view', 'ahead', 'Ahead'], ['documents:view', 'papers', 'Papers'], ['members:view', 'access', 'Access'],
       ] as const).filter(([perm]) => perms.has(perm)).map(([, id, label]) => ({ id, label }));
 
@@ -57,12 +60,14 @@ export default function PortfolioPreview() {
     <Frame
       label={prospect ? 'Proposal' : 'Owner portfolio'}
       who={{ name: session.name, role: role ? ROLE_LABEL[role] : 'No access' }}
-      menu={portfolio ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
+      menu={portfolio && !mapView ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
       footnote={portfolio?.name}
       watchKey={`${portfolioId}:${persona.key}`}
     >
       {!portfolio ? (
         <Denied name={portfolioById(portfolioId)?.name ?? 'This portfolio'} onBack={() => go({ p: null })} />
+      ) : mapView ? (
+        <Experience key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} role={role!} firstName={firstName} members={MEMBERSHIPS} />
       ) : (
         <>
           <Hero portfolio={portfolio} firstName={firstName} perms={perms} role={role!} />
@@ -80,7 +85,6 @@ export default function PortfolioPreview() {
               {perms.has('homes:view') && <Homes portfolio={portfolio} perms={perms} onOpen={setOpen} />}
               {perms.has('homes:view') && <StoryChapter story={DEMO_STORY} />}
               {perms.has('money:view') && <Money portfolio={portfolio} perms={perms} />}
-              {perms.has('money:view') && <StatementsChapter portfolio={portfolio} />}
               {portfolio.care && (perms.has('money:view') || perms.has('homes:view')) && <CareChapter portfolio={portfolio} />}
               {perms.has('feed:view') && <Updates portfolio={portfolio} />}
               {perms.has('alerts:view') && <Ahead portfolio={portfolio} />}

@@ -23,7 +23,7 @@ function factsFor(h: Home, perms: Perms) {
   };
 }
 
-function HomePicture({ home, perms, intro, label, className }: { home: Home; perms: Perms; intro?: boolean; label?: string; className?: string }) {
+export function HomePicture({ home, perms, intro, label, className }: { home: Home; perms: Perms; intro?: boolean; label?: string; className?: string }) {
   return (
     <BlobReveal
       className={className}
@@ -174,7 +174,7 @@ export function ProspectManifesto({ portfolio }: { portfolio: Portfolio }) {
 
 /* ── Homes ───────────────────────────────────────────── */
 
-function homeLine(h: Home, perms: Perms) {
+export function homeLine(h: Home, perms: Perms) {
   if (!perms.has('tenancy:view')) return [h.beds != null && `${h.beds} bedrooms`, h.sqft != null && `${h.sqft.toLocaleString()} sq ft`].filter(Boolean).join(' · ');
   const u = h.units.find((x) => x.lease) ?? h.units[0];
   if (h.units.length > 1) return h.units.map((x) => `${x.label} ${STATUS[x.status].toLowerCase()}`).join(' · ');

@@ -1,0 +1,164 @@
+import type { Permission } from '../access';
+type Perms = ReadonlySet<Permission>;
+import type { Portfolio } from '../data';
+import { DEMO_STORY } from '../story';
+import { TODAY, daysFromToday, fmtDate, money } from '../ui';
+import { totals, type BookMonth } from './book';
+
+export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'access';
+
+export interface Station {
+  key: StationKey;
+  name: string;
+  /** Three words at most: what is true right now. */
+  status: string;
+  /** What changed since the owner last opened this station (drives the badge). */
+  news: number;
+  /** Fingerprint of the latest news; a visit stores it, so the badge clears until something new comes. */
+  newsKey: string;
+  /** 0..1 when the station tracks something in progress (the ring). */
+  progress?: number;
+  hue: string;
+  /** One short sentence shown when the owner should look here first. */
+  nudge?: string;
+}
+
+export const HUES: Record<StationKey, string> = {
+  homes: '#3f6187', story: '#c38b2c', money: '#2f7a55', repairs: '#b4532f',
+  news: '#a8170f', ahead: '#6a4c7a', papers: '#1d3557', access: '#2f6f6a',
+};
+
+export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number): Station[] {
+  const units = p.homes.flatMap((h) => h.units);
+  const rented = units.filter((u) => u.status === 'occupied' || u.status === 'renewal').length;
+  const turning = p.homes.find((h) => h.units.some((u) => u.status === 'vacant' || u.status === 'make-ready'));
+  const last = book.at(-1);
+  const paid = last ? totals(last.lines).paidCents : 0;
+  const openFixes = (p.care?.melds.filter((m) => m.open).length ?? 0) + p.homes.flatMap((h) => h.workOrders).filter((w) => w.state !== 'done').length;
+  const fresh = p.feed.filter((f) => f.isNew);
+  const next = [...p.keyDates].filter((k) => daysFromToday(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const storyDay = DEMO_STORY.turnoverStarted ? Math.max(1, Math.round((TODAY.getTime() - new Date(DEMO_STORY.turnoverStarted).getTime()) / 86_400_000)) : null;
+
+  const all: (Station & { perm: string; show: boolean })[] = [
+    { key: 'homes', perm: 'homes:view', show: true, name: 'Homes', status: units.length === 1 ? (rented ? 'Rented' : 'Not rented') : `${rented} of ${units.length} rented`, news: 0, newsKey: '', hue: HUES.homes },
+    {
+      key: 'story', perm: 'homes:view', show: !!turning && !p.real, name: 'Turnover', hue: HUES.story,
+      status: storyDay ? `Day ${storyDay} of ~${DEMO_STORY.typicalTurnoverDays}` : 'In progress',
+      progress: storyDay ? Math.min(1, storyDay / DEMO_STORY.typicalTurnoverDays) : undefined,
+      news: 3, newsKey: `story-${DEMO_STORY.current}`,
+      nudge: turning ? `${turning.address.split(' ').slice(1).join(' ')} is getting ready for its next tenant.` : undefined,
+    },
+    {
+      key: 'money', perm: 'money:view', show: book.length > 0, name: 'Money', hue: HUES.money,
+      status: paid ? `${money(paid)} paid` : 'Statements',
+      news: last ? 1 : 0, newsKey: `money-${last?.month ?? ''}`,
+      nudge: last && paid ? `Your ${fmtDate(last.month, { month: 'long' })} statement is in: ${money(paid)} paid to you.` : undefined,
+    },
+    { key: 'repairs', perm: 'homes:view', show: true, name: 'Repairs', hue: HUES.repairs, status: openFixes ? `${openFixes} in progress` : 'All done', news: openFixes, newsKey: `repairs-${openFixes}` },
+    {
+      key: 'news', perm: 'feed:view', show: p.feed.length > 0, name: 'Updates', hue: HUES.news,
+      status: fresh.length ? `${fresh.length} new` : 'Up to date', news: fresh.length, newsKey: `news-${fresh[0]?.date ?? ''}`,
+      nudge: fresh[0] ? fresh[0].title : undefined,
+    },
+    { key: 'ahead', perm: 'alerts:view', show: p.keyDates.length > 0, name: 'Coming up', hue: HUES.ahead, status: next ? `Next: ${fmtDate(next.date, { month: 'short', day: 'numeric' })}` : 'Nothing soon', news: 0, newsKey: '' },
+    { key: 'papers', perm: 'documents:view', show: p.documents.length > 0, name: 'Papers', hue: HUES.papers, status: `${p.documents.length} files`, news: 0, newsKey: '' },
+    { key: 'access', perm: 'members:view', show: true, name: 'Who has access', hue: HUES.access, status: `${members} ${members === 1 ? 'person' : 'people'}`, news: 0, newsKey: '' },
+  ];
+  return all.filter((s) => s.show && perms.has(s.perm as Permission)).map((s): Station => ({ key: s.key, name: s.name, status: s.status, news: s.news, newsKey: s.newsKey, progress: s.progress, hue: s.hue, nudge: s.nudge }));
+}
+
+/* ---------------- Illustrations: one small building or object per station ---------------- */
+
+const INK = '#1b1d22';
+const PAPER = '#fbf8f1';
+
+export function StationArt({ k, hue, lit = true }: { k: StationKey; hue: string; lit?: boolean }) {
+  const glow = lit ? '#ffd27a' : '#e9e2d0';
+  const common = { width: '100%', height: '100%', viewBox: '0 0 64 64', 'aria-hidden': true, fill: 'none', stroke: INK, strokeWidth: 1.6, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
+  switch (k) {
+    case 'homes': return (
+      <svg {...common}>
+        <path d="M8 50V32l12-10 12 10v18Z" fill={PAPER} />
+        <path d="M5 34 20 21l15 13" />
+        <rect x="16" y="38" width="8" height="12" fill={hue} />
+        <path d="M30 50V27l14-12 14 12v23Z" fill={hue} />
+        <path d="M27 29 44 14l17 15" />
+        <rect x="36" y="31" width="7" height="7" fill={glow} /><rect x="46" y="31" width="7" height="7" fill={glow} />
+        <rect x="40" y="41" width="8" height="9" fill={PAPER} />
+        <path d="M3 50h58" />
+      </svg>
+    );
+    case 'story': return (
+      <svg {...common}>
+        <path d="M14 52V22l18-12 18 12v30Z" fill={PAPER} />
+        <path d="M10 25 32 9l22 16" />
+        <path d="M14 32h36M14 42h36" strokeWidth={1.2} />
+        <rect x="20" y="24" width="6" height="5" fill="#e9e2d0" /><rect x="38" y="24" width="6" height="5" fill="#e9e2d0" />
+        <rect x="20" y="34" width="6" height="5" fill={glow} /><rect x="29" y="34" width="6" height="5" fill={glow} /><rect x="38" y="34" width="6" height="5" fill={glow} />
+        <rect x="20" y="44" width="6" height="5" fill={hue} /><rect x="38" y="44" width="6" height="5" fill={hue} />
+        <path d="M44 52h14V42H44Z" fill={hue} /><path d="M44 46h14M51 42v4" />
+        <path d="M3 52h58" />
+      </svg>
+    );
+    case 'money': return (
+      <svg {...common}>
+        <path d="M10 48h34V20H10Z" fill={PAPER} />
+        <path d="M15 27h18M15 33h24M15 39h14" strokeWidth={1.2} />
+        <ellipse cx="46" cy="47" rx="11" ry="4" fill={hue} />
+        <path d="M35 47v-5M57 47v-5" />
+        <ellipse cx="46" cy="42" rx="11" ry="4" fill={hue} />
+        <path d="M35 42v-5M57 42v-5" />
+        <ellipse cx="46" cy="37" rx="11" ry="4" fill={glow} />
+        <path d="m41 37 3 2 6-4" stroke={INK} />
+      </svg>
+    );
+    case 'repairs': return (
+      <svg {...common}>
+        <path d="M8 50V30h48v20Z" fill={hue} />
+        <path d="M8 38h48" />
+        <path d="M24 30v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5" />
+        <rect x="28" y="35" width="8" height="6" fill={PAPER} />
+        <path d="m40 22 12-12M49 8l6 6-4 1-3-3Z" fill={PAPER} />
+        <path d="M3 50h58" />
+      </svg>
+    );
+    case 'news': return (
+      <svg {...common}>
+        <path d="M30 52V36" strokeWidth={2.4} />
+        <path d="M14 36V24a9 9 0 0 1 9-9h20a8 8 0 0 1 8 8v13Z" fill={hue} />
+        <path d="M23 15a9 9 0 0 1 9 9v12" />
+        <path d="M40 22h10v-2" />
+        <path d="M51 20V8h8v6h-8" fill={lit ? '#ffd27a' : PAPER} />
+        <path d="M18 29h10" stroke={PAPER} />
+        <path d="M3 52h58" />
+      </svg>
+    );
+    case 'ahead': return (
+      <svg {...common}>
+        <rect x="10" y="14" width="44" height="38" rx="3" fill={PAPER} />
+        <path d="M10 24h44" /><rect x="10" y="14" width="44" height="10" rx="3" fill={hue} />
+        <path d="M20 10v8M44 10v8" strokeWidth={2.2} />
+        <path d="M18 32h6M29 32h6M40 32h6M18 41h6M29 41h6" strokeWidth={2.4} stroke="#cfc6b2" />
+        <circle cx="43" cy="42" r="6" fill={glow} />
+      </svg>
+    );
+    case 'papers': return (
+      <svg {...common}>
+        <path d="M14 50V18h22l8 8v24Z" fill={PAPER} />
+        <path d="M36 18v8h8" />
+        <path d="M19 32h18M19 38h18M19 44h12" strokeWidth={1.2} />
+        <path d="M40 54h18V34H40Z" fill={hue} />
+        <path d="M44 42h10M44 47h7" stroke={PAPER} />
+      </svg>
+    );
+    case 'access': return (
+      <svg {...common}>
+        <circle cx="22" cy="26" r="11" fill={hue} />
+        <circle cx="22" cy="26" r="4" fill={PAPER} />
+        <path d="m30 33 20 20M42 45l4-4M47 50l4-4" strokeWidth={2.4} />
+        <circle cx="44" cy="20" r="7" fill={glow} />
+        <path d="M44 27v12M44 33h4" strokeWidth={2} />
+      </svg>
+    );
+  }
+}
