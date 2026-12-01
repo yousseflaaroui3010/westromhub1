@@ -80,10 +80,20 @@ export class RentvineError extends Error {
 
 export interface RentvineCreds { apiKey: string; apiSecret: string; corporationId: string }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Paced, read-only client. One request at a time, PACE_MS apart. */
-export function rentvineClient(creds: RentvineCreds, fetchImpl: typeof fetch = fetch, pace = PACE_MS) {
+/**
+ * How long Rentvine asks us to wait after a 429, in ms: its Retry-After header
+ * (docs.rentvine.com, Rate Limits: up to 60 s for an export's limit, 180 s for
+ * reports; "waiting for it is always enough"). Capped at 3 minutes.
+ */
+export function retryAfterMs(res: Response, fallbackMs: number): number {
+  const s = Number(res.headers.get('retry-after'));
+  return Number.isFinite(s) && s >= 1 ? Math.min(s, 180) * 1000 : fallbackMs;
+}
+
+/** Paced, read-only client. One request at a time, PACE_MS apart; a 429 waits as long as Rentvine says. */
+export function rentvineClient(creds: RentvineCreds, fetchImpl: typeof fetch = fetch, pace = PACE_MS, nap: (ms: number) => Promise<void> = sleep) {
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(creds.corporationId)) throw new Error('invalid Rentvine corporation id');
   const base = `https://${creds.corporationId}.rentvine.com/api/manager/`;
   const auth = 'Basic ' + Buffer.from(`${creds.apiKey}:${creds.apiSecret}`).toString('base64');
@@ -91,7 +101,7 @@ export function rentvineClient(creds: RentvineCreds, fetchImpl: typeof fetch = f
   async function get(path: string, params: Record<string, string>): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
       const wait = last + pace - Date.now();
-      if (wait > 0) await sleep(wait);
+      if (wait > 0) await nap(wait);
       last = Date.now();
       const res = await fetchImpl(base + path + '?' + new URLSearchParams(params), {
         headers: { Authorization: auth, Accept: 'application/json' },
@@ -99,7 +109,9 @@ export function rentvineClient(creds: RentvineCreds, fetchImpl: typeof fetch = f
       });
       if (res.ok) return res.json();
       if (res.status === 401 || res.status === 403) throw new RentvineError(res.status, 'Rentvine rejected the API key');
-      if ((res.status === 429 || res.status >= 500) && attempt < 4) { await sleep(pace * 5 * attempt); continue; }
+      // A rate limit refused the request without running it: wait what Rentvine asks, then send it again.
+      if (res.status === 429 && attempt < 8) { await nap(retryAfterMs(res, 5_000 * attempt)); continue; }
+      if (res.status >= 500 && attempt < 4) { await nap(pace * 5 * attempt); continue; }
       throw new RentvineError(res.status, `Rentvine HTTP ${res.status}`);
     }
   }
@@ -119,12 +131,16 @@ export function rentvineClient(creds: RentvineCreds, fetchImpl: typeof fetch = f
     },
     /** A file's bytes (GET with the API key), e.g. files/{id}/download. */
     async download(path: string): Promise<{ bytes: ArrayBuffer; type: string }> {
-      const wait = last + pace - Date.now();
-      if (wait > 0) await sleep(wait);
-      last = Date.now();
-      const res = await fetchImpl(base + path, { headers: { Authorization: auth }, signal: AbortSignal.timeout(60_000) });
-      if (!res.ok) throw new RentvineError(res.status, `Rentvine HTTP ${res.status}`);
-      return { bytes: await res.arrayBuffer(), type: res.headers.get('content-type') ?? 'application/octet-stream' };
+      for (let attempt = 1; ; attempt++) {
+        const wait = last + pace - Date.now();
+        if (wait > 0) await nap(wait);
+        last = Date.now();
+        const res = await fetchImpl(base + path, { headers: { Authorization: auth }, signal: AbortSignal.timeout(60_000) });
+        // A person is waiting on a download: wait out a short limit only.
+        if (res.status === 429 && attempt < 3 && retryAfterMs(res, 2_000) <= 15_000) { await nap(retryAfterMs(res, 2_000)); continue; }
+        if (!res.ok) throw new RentvineError(res.status, `Rentvine HTTP ${res.status}`);
+        return { bytes: await res.arrayBuffer(), type: res.headers.get('content-type') ?? 'application/octet-stream' };
+      }
     },
     async ping(): Promise<void> { await get('properties', { page: '1', pageSize: '1' }); },
     async activeLeases(): Promise<Obj[]> {

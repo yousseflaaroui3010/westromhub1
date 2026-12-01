@@ -20,7 +20,8 @@ import { cloudflareTurnstileVerifier } from './security/session';
 const env = process.env;
 const PORT = Number(env.PORT) || 3001;
 /** Portal reads share Rentvine's 100-a-minute limit with the worker and the staff dashboard. */
-const PORTAL_PACE_MS = 800;
+// Rentvine allows about 60 export requests a minute (docs.rentvine.com, Rate Limits): stay under it.
+const PORTAL_PACE_MS = 1_100;
 
 function list(v: string | undefined, fallback: string): string[] {
   return (v ?? fallback).split(',').map((o) => o.trim()).filter(Boolean);
