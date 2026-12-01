@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { connect, migrate, readSecret, type Sql } from '../db';
-import { accept, digest, syncOnce, toRecord, rentvineClient, indexIsStale } from './sync';
+import { accept, digest, syncOnce, toRecord, rentvineClient, indexIsStale, retryAfterMs } from './sync';
 import { dbEstimator } from '../estimator/indexCache';
 import { createApp } from '../app';
 import { pgLeadStore } from '../leads/store';
@@ -133,3 +133,27 @@ describe.skipIf(!url)('Rentvine sync (real Postgres, fake Rentvine)', () => {
     expect(stored.estimate.low).toBe(body.estimate!.low);
   });
 });
+
+describe('rate limits', () => {
+  const creds = { apiKey: 'k', apiSecret: 's', corporationId: 'westrom' };
+  const answer = (status: number, headers: Record<string, string> = {}) => new Response(status === 200 ? '[]' : '{"code":"429"}', { status, headers });
+
+  it('waits the Retry-After Rentvine sends, then asks again', async () => {
+    const waits: number[] = [];
+    const replies = [answer(429, { 'Retry-After': '42' }), answer(429), answer(200)];
+    const client = rentvineClient(creds, (async () => replies.shift()!) as unknown as typeof fetch, 0, async (ms) => { waits.push(ms); });
+    await expect(client.get('leases/export')).resolves.toEqual([]);
+    expect(waits.filter((w) => w >= 1000)).toEqual([42_000, 10_000]); // as asked, then a growing fallback
+  });
+
+  it('gives up after a long run of refusals, with the status', async () => {
+    const client = rentvineClient(creds, (async () => answer(429, { 'Retry-After': '1' })) as unknown as typeof fetch, 0, async () => {});
+    await expect(client.get('leases/export')).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('caps an absurd Retry-After at three minutes', () => {
+    expect(retryAfterMs(answer(429, { 'Retry-After': '9999' }), 1)).toBe(180_000);
+    expect(retryAfterMs(answer(429, { 'Retry-After': 'soon' }), 7)).toBe(7);
+  });
+});
+
