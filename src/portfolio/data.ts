@@ -33,6 +33,15 @@ export interface Listing {
   feedback: string;
 }
 
+/** Turnover dates from Rentvine (real homes): the notice, the last tenancy, the next lease, the listing. */
+export interface Turn {
+  notice: string | null;
+  expectedMoveOut: string | null;
+  previous: { start: string | null; end: string | null; moveOut: string | null } | null;
+  next: { start: string | null; moveIn: string | null } | null;
+  listing: { advertised: string | null; available: string | null; active: boolean } | null;
+}
+
 export interface Unit {
   label: string | null;
   status: UnitStatus;
@@ -41,6 +50,7 @@ export interface Unit {
   listing?: Listing;
   /** The last six months, oldest first. */
   payments: ('paid' | 'late' | 'none')[];
+  turn?: Turn;
 }
 
 export interface WorkOrder { date: string; title: string; costCents: number; state: 'done' | 'open' | 'scheduled' }
@@ -65,6 +75,8 @@ export interface Home {
   marketHighCents: number | null;
   units: Unit[];
   workOrders: WorkOrder[];
+  /** A turnover's files (real homes), labelled by kind: the move-out walk, photos, the deposit letter, invoices. */
+  files?: { label: string; kind: string; date: string | null; href: string }[];
 }
 
 export interface LedgerMonth { month: string; rentCents: number; feesCents: number; repairsCents: number; paidCents: number; /** Real statements give one expenses total. */ expensesCents?: number }

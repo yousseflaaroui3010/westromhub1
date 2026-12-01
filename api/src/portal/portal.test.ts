@@ -8,8 +8,8 @@ import { imageType } from './routes';
 import { migrate, type Sql } from '../db';
 import { MemoryStore } from '../security/store';
 import { codeHash, sixDigitCode } from './crypto';
-import { buildPortfolio, catalog, loadLists, parseFile, type RvApi } from './rentvine';
-import { shortName, viewFor } from './view';
+import { SNAPSHOT_VERSION, buildPortfolio, catalog, loadLists, parseFile, type RvApi } from './rentvine';
+import { shortName, turnFileLabel, viewFor } from './view';
 import { parseTx, summarize } from './ledger';
 import { slimMeld, streetKey } from './meld';
 
@@ -34,8 +34,14 @@ const FIX: Record<string, unknown[]> = {
   'properties/listings/search': [
     { listing: { propertyListingID: 61, unitID: 111 }, unit: { unitID: 111 }, image: { large: 'https://cdn.rentvine.com/photos/412.jpg' } },
     { listing: { propertyListingID: 63, unitID: 131 }, unit: { unitID: 131 }, image: {} },
+    // 2207 Mesquite Trail is between tenants: listed Nov 3, available Nov 20.
+    { listing: { propertyListingID: 62, unitID: 121, advertisedDate: '2026-11-03', availabilityDate: '2026-11-20', isActive: 1 }, unit: { unitID: 121 }, image: {} },
   ],
-  'leases/export': [
+  // Its last tenancy closed: notice Sep 28, moved out Oct 31.
+  'leases/export#3': [
+    { lease: { leaseID: 2, unitID: 121, primaryLeaseStatusID: 3, startDate: '2024-08-01', endDate: '2026-10-31', moveInDate: '2024-08-01', moveOutDate: '2026-10-31', noticeDate: '2026-09-28', closedDate: '2026-11-14', tenants: [{ name: 'Sam Doe' }] }, unit: { unitID: 121 } },
+  ],
+  'leases/export#2': [
     { lease: { leaseID: 1, unitID: 111, startDate: '2026-08-01', endDate: '2027-07-31', isMonthToMonth: 0, tenants: [{ name: 'Jordan Alexander Price' }] }, unit: { unitID: 111, rent: '2150.00', deposit: '2150.00' } },
   ],
 };
@@ -66,10 +72,21 @@ const fakeRentvine: RvApi & { download(path: string): Promise<{ bytes: ArrayBuff
       ];
     }
     // 2207 Mesquite Trail has no listing picture, only a photo on the unit's Files tab.
+    // The closed lease's files: the walk report, the deposit letter, and the application (never shown to owners).
+    if (path === 'files/attachments/4/2') return [
+      { file: { fileID: 960, name: 'Move Out Inspection - Sam Doe.pdf', objectID: 2, objectTypeID: 4, dateTimeCreated: '2026-11-01 09:00:00' } },
+      { file: { fileID: 961, name: 'Deposit Disposition Sam Doe.pdf', objectID: 2, objectTypeID: 4, dateTimeCreated: '2026-11-12 09:00:00' } },
+      { file: { fileID: 962, name: 'Rental Application - Sam Doe.pdf', objectID: 2, objectTypeID: 4, dateTimeCreated: '2026-10-30 09:00:00' } },
+      { file: { fileID: 963, name: 'Old addendum.pdf', objectID: 2, objectTypeID: 4, dateTimeCreated: '2024-07-20 09:00:00' } },
+    ];
     if (path === 'files/attachments/7/121') return [{ file: { fileID: 950, name: 'Front of house.JPG', objectID: 121, objectTypeID: 7 } }, { file: { fileID: 951, name: 'Lease.pdf', objectID: 121, objectTypeID: 7 } }];
     return [];
   },
-  async pages(path) { calls.push(path); return (FIX[path] ?? []) as Record<string, unknown>[]; },
+  async pages(path, params = {}) {
+    calls.push(path);
+    const key = path === 'leases/export' ? `${path}#${params['primaryLeaseStatusIDs[]']}` : path;
+    return (FIX[key] ?? []) as Record<string, unknown>[];
+  },
   async download(path) {
     calls.push(path);
     if (path === 'files/950/download') return { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]).buffer as ArrayBuffer, type: 'application/octet-stream' };
@@ -117,6 +134,16 @@ describe('portal pure parts', () => {
     expect(streetKey('412 Larkspur Bend Drive, Unit B')).toBe(streetKey('412 LARKSPUR BEND DR'));
   });
 
+  it("labels a turnover's files by kind and keeps screening files from owners", () => {
+    expect(turnFileLabel('Move Out Inspection - Sam Doe.pdf')).toEqual({ label: 'Move-out walk report', kind: 'walk' });
+    expect(turnFileLabel('zInspector move-out report.pdf')?.kind).toBe('walk');
+    expect(turnFileLabel('Security Deposit Disposition.pdf')?.kind).toBe('deposit');
+    expect(turnFileLabel('Notice to Vacate.pdf')?.kind).toBe('notice');
+    expect(turnFileLabel('Lone Star Painting invoice 4411.pdf')?.kind).toBe('invoice');
+    expect(turnFileLabel('IMG_2231.JPG')?.kind).toBe('photo');
+    for (const n of ['Rental Application - Sam.pdf', 'Screening report.pdf', 'Driver License.jpg', 'Pay stubs.pdf', 'Bank statement.pdf']) expect(turnFileLabel(n)).toBeNull();
+  });
+
   it('knows a picture by its first bytes', () => {
     expect(imageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
     expect(imageType(new TextEncoder().encode('%PDF-1.7'))).toBeNull();
@@ -134,7 +161,15 @@ describe('portal pure parts', () => {
     expect(data.homes).toHaveLength(2);
     expect(data.homes[0].photoUrl).toBe('https://cdn.rentvine.com/photos/412.jpg');
     expect(data.homes[1]).toMatchObject({ photoUrl: null, photoFile: { kind: 'file', id: '950' } });
-    expect(data.v).toBe(5);
+    expect(data.v).toBe(SNAPSHOT_VERSION);
+    // The turnover, as facts: the last tenancy, the listing, and the files since a little before the notice.
+    expect(data.homes[1].units[0].lease).toBeNull();
+    expect(data.homes[1].units[0].turn).toMatchObject({
+      previous: { start: '2024-08-01', moveOut: '2026-10-31', leaseId: '2' },
+      next: null, listing: { advertised: '2026-11-03', available: '2026-11-20', active: true },
+    });
+    expect(data.homes[1].turnFiles?.map((f) => f.id).sort()).toEqual(['960', '961', '962']);
+    expect(data.homes[0].turnFiles).toBeUndefined(); // a rented home reads no turnover files
     expect(calls).not.toContain('get properties/listings/search'); // one list call, no search per home
     expect(data.contacts[0].email).toBe('andrew@example.com');
     const now = Date.parse('2026-11-15T12:00:00Z');
@@ -145,11 +180,17 @@ describe('portal pure parts', () => {
     expect(owner.contacts).toBeUndefined();
     expect(owner.ledger[0]).toMatchObject({ month: '2026-10', paidCents: 362250 });
     expect(owner.keyDates.at(-1)).toMatchObject({ date: '2027-05-15', kind: 'tax' });
+    // The owner sees the turnover's dates and its files by kind: never a tenant's name, never the application.
+    expect(owner.homes[1].units[0].turn).toMatchObject({ previous: { moveOut: '2026-10-31' }, listing: { advertised: '2026-11-03' } });
+    expect(owner.homes[1].files?.map((f) => f.label).sort()).toEqual(['Deposit letter', 'Move-out walk report']);
+    expect(owner.homes[1].files?.[0].href).toMatch(/^\/api\/portal\/portfolios\/501\/files\/96[01]$/);
+    expect(JSON.stringify(owner.homes[1])).not.toMatch(/Sam|Doe|leaseId/);
 
     const accountant = viewFor(data, 'accountant', now);
     expect(accountant.homes).toEqual([]);
     expect(accountant.statements).toHaveLength(1);
     expect(JSON.stringify(accountant)).not.toContain('Jordan');
+    expect(JSON.stringify(accountant)).not.toContain('Sam');
 
     const staff = viewFor(data, 'staff', now);
     expect(staff.homes[0].units[0].lease?.tenants).toEqual(['Jordan Alexander Price']);
@@ -362,6 +403,11 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect(JSON.stringify(view)).not.toContain('Jordan');
     expect((await get('/portfolios/501/photo/11', accountant)).status).toBe(403);
     expect((await get('/portfolios/501/files/900', accountant)).status).toBe(200);
+    // A turnover file goes out under its label, never under its stored name; the application never goes out.
+    const walk = await get('/portfolios/501/files/960', owner);
+    expect(walk.status).toBe(200);
+    expect(walk.headers.get('content-disposition')).toBe('attachment; filename="Move-out walk report 2026-11-01.pdf"');
+    expect((await get('/portfolios/501/files/962', owner)).status).toBe(404);
     expect((await get('/portfolios/501/statements/77', accountant)).status).toBe(200);
     expect((await get('/portfolios/501/statements/78', accountant)).status).toBe(404);
     expect((await post('/portfolios/501/members/add', { email: 'z@y.example', role: 'owner' }, accountant)).status).toBe(403);

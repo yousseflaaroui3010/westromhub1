@@ -26,7 +26,7 @@ import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
 import type { MeldReader } from './meld';
 import type { StreetView } from './streetview';
 import { buildPortfolio, catalog, loadLists, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
-import { viewFor } from './view';
+import { turnFileLabel, viewFor } from './view';
 import { propertywareMonths } from '../propertyware/months';
 
 export interface PortalDeps {
@@ -488,15 +488,23 @@ export function portalRoutes(deps: PortalDeps) {
 
   app.get('/portfolios/:id/files/:file', async (c) => {
     const g = await gate(c, 'documents:view'); if ('fail' in g) return g.fail;
-    const file = (await snapshot(g.id))?.data?.files.find((f) => f.id === c.req.param('file'));
+    const data = (await snapshot(g.id))?.data;
+    const wanted = c.req.param('file');
+    // The portfolio's files, or a turnover file an owner may see (screening and ID files never are).
+    const file = data?.files.find((f) => f.id === wanted)
+      ?? data?.homes.flatMap((h) => h.turnFiles ?? []).find((f) => f.id === wanted && turnFileLabel(f.name));
     if (!file || !/^\d{1,12}$/.test(file.id)) return apiError(c, 404, 'not_found', 'Not found.');
     const api = await deps.rentvine();
     if (!api) return apiError(c, 503, 'unavailable', 'Documents are not available right now.');
     try {
       const { bytes, type } = await serial(() => api.download(`files/${file.id}/download`));
       if (bytes.byteLength > 60 * 1024 * 1024) return apiError(c, 502, 'file_failed', 'The file is too large.');
-      await audit(c, 'download', g.user.id, g.id, file.name);
-      const safe = file.name.replace(/[^\w .()-]/g, '_').slice(0, 120) || 'document';
+      // A turnover file goes out under its label, never its stored name (it can carry the tenant's name).
+      const fromTurn = !data?.files.some((f) => f.id === file.id);
+      const ext = file.name.match(/\.[a-z0-9]{2,5}$/i)?.[0] ?? '';
+      const shown = fromTurn ? `${turnFileLabel(file.name)!.label}${file.created ? ` ${file.created}` : ''}${ext}` : file.name;
+      await audit(c, 'download', g.user.id, g.id, shown);
+      const safe = shown.replace(/[^\w .()-]/g, '_').slice(0, 120) || 'document';
       return c.body(bytes, 200, {
         'Content-Type': /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${safe}"`, 'Cache-Control': 'private, no-store',

@@ -140,7 +140,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
 
   const choose = (h: Home) => { setChosen(h); document.querySelector('.mx-area')?.scrollTo({ top: 180, behavior: 'smooth' }); };
   if (chosen) {
-    const story = storyFor(chosen, today, !!portfolio.real);
+    const story = storyFor(chosen, today, !!portfolio.real, { melds: portfolio.care?.melds });
     return (
       <div className="mx-home-view">
         <div className="mx-home-view-head">
@@ -149,7 +149,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
           <p className="mx-home-view-sub">{[chosen.city, floorName(story.current)].filter(Boolean).join(' · ')}</p>
           <button type="button" className="mx-btn is-quiet" onClick={() => onOpen(chosen)}>Home details <ArrowUpRight size={15} aria-hidden="true" /></button>
         </div>
-        <div className="mx-embed is-navy"><StoryChapter key={chosen.id} story={story} /></div>
+        <div className="mx-embed is-navy"><StoryChapter key={chosen.id} story={story} today={today} /></div>
       </div>
     );
   }
@@ -168,7 +168,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
       {shown.length ? (
         <ul className="mx-homes">
           {shown.map((h, i) => {
-            const floor = floorOf(h);
+            const floor = floorOf(h, today);
             return (
               <li key={h.id} style={{ ['--i' as string]: i }}>
                 <button type="button" className="mx-home" onClick={() => choose(h)} aria-label={`${h.address}: ${floorName(floor)}. Open its story`}>
@@ -270,16 +270,23 @@ export function AheadArea({ portfolio }: { portfolio: Portfolio }) {
 
 /* ---------------- Papers ---------------- */
 
-const DOC_KIND: Record<string, string> = { agreement: 'Agreements', addendum: 'Addenda', lease: 'Leases', inspection: 'Inspections', tax: 'Tax forms', statement: 'Statements', sample: 'Samples' };
+const DOC_KIND: Record<string, string> = { turnover: 'Move-outs and turnovers', agreement: 'Agreements', addendum: 'Addenda', lease: 'Leases', inspection: 'Inspections', tax: 'Tax forms', statement: 'Statements', sample: 'Samples' };
 
 export function PapersArea({ portfolio }: { portfolio: Portfolio }) {
   const f = useFilters();
-  const rows: Item[] = [...portfolio.documents].sort((a, b) => b.date.localeCompare(a.date)).map((d, i) => ({
-    id: `d-${i}`, date: d.date, title: d.name, home: d.home ?? 'All homes', kind: d.kind, href: d.href,
-    right: <><FileText size={15} aria-hidden="true" /> {d.href ? 'Open' : 'On file'}</>,
-  }));
+  const rows: Item[] = [
+    ...portfolio.documents.map((d, i) => ({
+      id: `d-${i}`, date: d.date, title: d.name, home: d.home ?? 'All homes', kind: d.kind as string, href: d.href,
+      right: <><FileText size={15} aria-hidden="true" /> {d.href ? 'Open' : 'On file'}</>,
+    })),
+    // A turnover's files (real homes): the move-out walk, the deposit letter, photos, invoices.
+    ...portfolio.homes.flatMap((h) => (h.files ?? []).filter((f) => f.date).map((f, i) => ({
+      id: `t-${h.id}-${i}`, date: f.date!, title: f.label, home: h.address, kind: 'turnover', href: f.href,
+      right: <><FileText size={15} aria-hidden="true" /> Open</>,
+    }))),
+  ].sort((a, b) => b.date.localeCompare(a.date));
   const kinds = [...new Set(rows.map((r) => r.kind))];
-  const homes = [...new Set(portfolio.documents.map((d) => d.home).filter(Boolean) as string[])];
+  const homes = [...new Set(rows.map((r) => r.home).filter((h) => h && h !== 'All homes') as string[])];
   const shown = rows.filter((r) => (f.chip === 'all' || r.kind === f.chip) && (!f.home || r.home === f.home) && matches(f.query, r.title, r.home));
   return (
     <>
