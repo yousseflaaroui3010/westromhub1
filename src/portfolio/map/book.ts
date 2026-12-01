@@ -38,6 +38,8 @@ export interface BookMonth {
   openingCents: number | null;
   closingCents: number | null;
   lines: Line[];
+  /** Fees and repairs are not copied yet: the month cannot be checked to the cent. */
+  partial?: boolean;
 }
 
 export const HANDOVER = '2026-11';
@@ -66,6 +68,7 @@ export function totals(lines: Line[]): Totals {
 
 /** Opening + everything in − everything out must equal closing, to the cent. */
 export function addsUp(m: BookMonth): boolean {
+  if (m.partial) return false;
   if (m.openingCents === null || m.closingCents === null) return true;
   return m.openingCents + totals(m.lines).netCents === m.closingCents;
 }
@@ -223,6 +226,7 @@ export function fromExplained(p: Portfolio): BookMonth[] {
     source: m.month >= HANDOVER ? 'Rentvine' : 'Propertyware',
     openingCents: null,
     closingCents: null,
+    partial: m.partial,
     lines: m.entries.map((e, i) => ({
       id: `${m.month}-${i}`,
       date: e.date,
@@ -234,7 +238,9 @@ export function fromExplained(p: Portfolio): BookMonth[] {
       source: e.source,
       ref: e.ref,
       docs: [],
-      trail: [{ date: e.date, title: `Posted in ${e.source}`, detail: e.ref ? `Entry #${e.ref}` : undefined }],
+      trail: e.source === 'Propertyware'
+        ? [{ date: e.date, title: 'Posted in Propertyware', detail: e.ref ? `Entry ${e.ref}` : undefined }, { date: null, title: "Copied, unchanged, into Westrom's archive" }]
+        : [{ date: e.date, title: 'Posted in Rentvine', detail: e.ref ? `Entry #${e.ref}` : undefined }],
     })),
   }));
 }

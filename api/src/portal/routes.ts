@@ -27,6 +27,7 @@ import type { MeldReader } from './meld';
 import type { StreetView } from './streetview';
 import { buildPortfolio, catalog, loadLists, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 import { viewFor } from './view';
+import { propertywareMonths } from '../propertyware/months';
 
 export interface PortalDeps {
   sql: Sql;
@@ -377,9 +378,13 @@ export function portalRoutes(deps: PortalDeps) {
     const ledger = ledgerMeta ? summarize(txs ?? [], now()) : null;
     const added = new Map((await sql<{ home_id: string; at: number }[]>`
       SELECT home_id, extract(epoch FROM uploaded_at)::bigint AS at FROM portal_photo WHERE portfolio_id = ${id}`).map((r) => [r.home_id, Number(r.at)]));
+    // Months before the move to Rentvine come from Westrom's copy of Propertyware (money roles only).
+    const older = ledger && PERMS_OF(shown).includes('money:view')
+      ? (await propertywareMonths(sql, snap.data.homes, ledger.explained.map((m) => m.month)).catch((e: unknown) => { console.error('[portal] propertyware months:', e instanceof Error ? e.message : e); return { months: [] }; })).months
+      : [];
     return c.json({
       state: snap.state === 'building' ? 'refreshing' : 'ready', role: shown, permissions: PERMS_OF(shown), fetchedAt: snap.fetched_at, preview,
-      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, !!deps.streetView, ledger),
+      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, !!deps.streetView, ledger, older),
     });
   });
 

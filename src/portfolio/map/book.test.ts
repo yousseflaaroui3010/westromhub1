@@ -68,4 +68,15 @@ describe('the money book', () => {
     expect(fromExplained(real)[0].openingCents).toBeNull();
     expect(addsUp(book[0])).toBe(true);
   });
+
+  it('never claims a partial Propertyware month adds up', () => {
+    const real = { ...owners[0], real: true, explained: [{ month: '2026-10', partial: true, entries: [
+      { date: '2026-10-03', kind: 'rent' as const, sign: 1 as const, amountCents: 187500, home: '2207 Mesquite Trail', label: 'Rent', source: 'Propertyware' as const, ref: 'PW-p1' },
+    ] }] };
+    const [m] = bookFor(real);
+    expect(m.source).toBe('Propertyware');
+    expect(m.partial).toBe(true);
+    expect(addsUp(m)).toBe(false);
+    expect(m.lines[0].trail.map((s) => s.title)).toContain("Copied, unchanged, into Westrom's archive");
+  });
 });

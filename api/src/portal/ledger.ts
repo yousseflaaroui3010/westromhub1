@@ -48,8 +48,9 @@ export function kindOf(t: Tx): { sign: 1 | -1; kind: Kind } {
 export const billLabel = (d: string | null) => (!d || /^(uploaded )?invoice$/i.test(d.trim()) ? 'Invoice paid' : d);
 
 /** One line of a month, in an owner's words, with where it came from. */
-export interface Entry { date: string; kind: Kind; sign: 1 | -1; amountCents: number; home: string | null; label: string; source: 'Rentvine'; ref: string | null }
-export interface ExplainedMonth { month: string; entries: Entry[] }
+export interface Entry { date: string; kind: Kind; sign: 1 | -1; amountCents: number; home: string | null; label: string; source: 'Rentvine' | 'Propertyware'; ref: string | null }
+/** `partial`: some kinds of lines are not available yet (Propertyware fees and repairs before the key may read them). */
+export interface ExplainedMonth { month: string; entries: Entry[]; partial?: boolean }
 const MAX_ENTRIES = 150;
 
 /**
