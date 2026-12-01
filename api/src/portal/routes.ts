@@ -103,7 +103,7 @@ export function portalRoutes(deps: PortalDeps) {
     if (token && token.length <= 100) {
       const rows = await sql<User[]>`
         SELECT u.id::text AS id, u.email, u.name, u.staff FROM portal_session s JOIN portal_user u ON u.id = s.user_id
-        WHERE s.token_hash = ${tokenHash(token)} AND s.expires_at > now() AND u.disabled_at IS NULL`;
+        WHERE s.token_hash = ${tokenHash(token)} AND s.expires_at > ${new Date(now())} AND u.disabled_at IS NULL`;
       // Staff is the email's domain, checked on every request (not a stored flag).
       c.set('user', rows[0] ? { ...rows[0], staff: isStaff(rows[0].email) } : null);
     }
@@ -116,7 +116,8 @@ export function portalRoutes(deps: PortalDeps) {
     const token = newToken();
     await sql`INSERT INTO portal_session (token_hash, user_id, expires_at, ip)
               VALUES (${tokenHash(token)}, ${userId}, ${new Date(now() + SESSION_DAYS * 86_400_000)}, ${getClientIp(c)})`;
-    await sql`DELETE FROM portal_session WHERE expires_at < now()`;
+    // The same clock that wrote expires_at judges it (a test pins it; production is the real time).
+    await sql`DELETE FROM portal_session WHERE expires_at < ${new Date(now())}`;
     setCookie(c, COOKIE, token, { path: '/api/portal', httpOnly: true, sameSite: 'Lax', secure: secure(c), maxAge: SESSION_DAYS * 86_400 });
   }
 
