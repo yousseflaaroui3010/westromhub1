@@ -8,6 +8,8 @@ import {
   Access, Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, ProspectCta, ProspectHome, ProspectManifesto, SixThings, Updates,
 } from './sections';
 import { DEMO_STORY, StoryChapter } from './story';
+import { Experience } from './map/Experience';
+import './map/map.css';
 
 const ALL_IDS = PORTFOLIOS.map((p) => p.id);
 
@@ -44,6 +46,8 @@ export default function PortfolioPreview() {
   const notMine = ALL_IDS.find((id) => !mine.includes(id));
   const firstName = session.name.split(' ')[0];
   const prospect = portfolio?.stage === 'prospect';
+  // The estate map is the owner experience; ?view=classic keeps the long page for comparison.
+  const mapView = !!portfolio && !prospect && params.get('view') !== 'classic';
 
   const chapters: { id: string; label: string }[] = !portfolio ? [] : prospect
     ? [{ id: 'homes', label: 'Your home' }, { id: 'why', label: 'Working with us' }, ...(perms.has('documents:view') ? [{ id: 'papers', label: 'Papers' }] : [])]
@@ -56,12 +60,14 @@ export default function PortfolioPreview() {
     <Frame
       label={prospect ? 'Proposal' : 'Owner portfolio'}
       who={{ name: session.name, role: role ? ROLE_LABEL[role] : 'No access' }}
-      menu={portfolio ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
+      menu={portfolio && !mapView ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
       footnote={portfolio?.name}
       watchKey={`${portfolioId}:${persona.key}`}
     >
       {!portfolio ? (
         <Denied name={portfolioById(portfolioId)?.name ?? 'This portfolio'} onBack={() => go({ p: null })} />
+      ) : mapView ? (
+        <Experience key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} role={role!} firstName={firstName} members={MEMBERSHIPS} />
       ) : (
         <>
           <Hero portfolio={portfolio} firstName={firstName} perms={perms} role={role!} />

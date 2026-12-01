@@ -1,0 +1,251 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import { ArrowUpRight, CalendarClock, FileText, Search, X } from 'lucide-react';
+import type { Permission } from '../access';
+type Perms = ReadonlySet<Permission>;
+import type { Home, Portfolio } from '../data';
+import { HomePicture, homeLine } from '../sections';
+import { daysFromToday, fmtDate, fmtMonth, money } from '../ui';
+
+/* ---------------- The filter bar every area shares ---------------- */
+
+export interface Chip { key: string; label: string; count: number }
+
+export function FilterBar({ chips, chip, onChip, homes, home, onHome, query, onQuery, placeholder }: {
+  chips: Chip[]; chip: string; onChip: (k: string) => void;
+  homes?: string[]; home?: string; onHome?: (h: string) => void;
+  query: string; onQuery: (q: string) => void; placeholder: string;
+}) {
+  return (
+    <div className="mx-filters">
+      <div className="mx-chipset" role="radiogroup" aria-label="Show">
+        {chips.filter((c) => c.key === 'all' || c.count > 0).map((c) => (
+          <button key={c.key} type="button" role="radio" aria-checked={chip === c.key} className={chip === c.key ? 'is-on' : ''} onClick={() => onChip(c.key)}>
+            {c.label}<small>{c.count}</small>
+          </button>
+        ))}
+      </div>
+      <div className="mx-filters-right">
+        {homes && homes.length > 1 && onHome && (
+          <label className="mx-select">
+            <span className="mx-sr">Home</span>
+            <select value={home} onChange={(e) => onHome(e.target.value)}>
+              <option value="">All homes</option>
+              {homes.map((h) => <option key={h} value={h}>{h}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="mx-search">
+          <Search size={16} aria-hidden="true" />
+          <span className="mx-sr">Search</span>
+          <input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
+          {query && <button type="button" onClick={() => onQuery('')} aria-label="Clear search"><X size={14} aria-hidden="true" /></button>}
+        </label>
+      </div>
+    </div>
+  );
+}
+
+export const matches = (q: string, ...fields: (string | number | null | undefined)[]) => {
+  const t = q.trim().toLowerCase().replace(/[$,]/g, '');
+  if (!t) return true;
+  return fields.some((f) => f != null && String(f).toLowerCase().replace(/[$,]/g, '').includes(t));
+};
+
+export function Empty({ children, onReset }: { children: ReactNode; onReset?: () => void }) {
+  return (
+    <div className="mx-empty">
+      <p>{children}</p>
+      {onReset && <button type="button" className="mx-link" onClick={onReset}>Clear filters</button>}
+    </div>
+  );
+}
+
+/* ---------------- A list grouped by month ---------------- */
+
+interface Item { id: string; date: string; title: string; body?: string; kind: string; home?: string | null; right?: ReactNode; tone?: 'open' | 'done' | 'new'; href?: string }
+
+function MonthList({ items, upcoming = false }: { items: Item[]; upcoming?: boolean }) {
+  const groups = useMemo(() => {
+    const m = new Map<string, Item[]>();
+    for (const it of items) { const k = it.date.slice(0, 7); m.set(k, [...(m.get(k) ?? []), it]); }
+    return [...m.entries()];
+  }, [items]);
+  return (
+    <div className="mx-groups">
+      {groups.map(([month, rows], gi) => (
+        <section key={month} className="mx-group" style={{ ['--i' as string]: gi }}>
+          <h3 className="mx-group-head">{fmtMonth(month, true)}</h3>
+          <ul className="mx-rows">
+            {rows.map((it) => {
+              const inner = (
+                <>
+                  <span className="mx-row-date">{fmtDate(it.date, { month: 'short', day: 'numeric' })}{upcoming && <small>{countdown(it.date)}</small>}</span>
+                  <span className="mx-row-main">
+                    <b>{it.tone === 'new' && <i className="mx-dot" aria-label="New" />}{it.title}</b>
+                    {it.body && <span>{it.body}</span>}
+                    {it.home && <small>{it.home}</small>}
+                  </span>
+                  {it.right && <span className={`mx-row-right${it.tone ? ` is-${it.tone}` : ''}`}>{it.right}</span>}
+                </>
+              );
+              return <li key={it.id}>{it.href ? <a className="mx-row" href={it.href}>{inner}</a> : <div className="mx-row">{inner}</div>}</li>;
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const countdown = (iso: string) => {
+  const d = daysFromToday(iso);
+  return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d < 0 ? `${-d} days ago` : d < 60 ? `In ${d} days` : `In ${Math.round(d / 30)} months`;
+};
+
+function useFilters() {
+  const [chip, setChip] = useState('all');
+  const [home, setHome] = useState('');
+  const [query, setQuery] = useState('');
+  return { chip, setChip, home, setHome, query, setQuery, reset: () => { setChip('all'); setHome(''); setQuery(''); } };
+}
+
+const count = <T,>(rows: T[], pred: (r: T) => boolean) => rows.filter(pred).length;
+
+/* ---------------- Homes ---------------- */
+
+const HOME_STATE = (h: Home) => h.units.some((u) => u.status === 'vacant' || u.status === 'make-ready') ? 'empty' : h.units.some((u) => u.status === 'renewal') ? 'renewal' : 'rented';
+
+export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; perms: Perms; onOpen: (h: Home) => void }) {
+  const f = useFilters();
+  const homes = portfolio.homes;
+  const shown = homes.filter((h) => (f.chip === 'all' || HOME_STATE(h) === f.chip) && matches(f.query, h.address, h.city, h.zip, h.county));
+  return (
+    <>
+      <FilterBar
+        chips={[
+          { key: 'all', label: 'All', count: homes.length },
+          { key: 'rented', label: 'Rented', count: count(homes, (h) => HOME_STATE(h) === 'rented') },
+          { key: 'renewal', label: 'Renewing', count: count(homes, (h) => HOME_STATE(h) === 'renewal') },
+          { key: 'empty', label: 'Between tenants', count: count(homes, (h) => HOME_STATE(h) === 'empty') },
+        ]}
+        chip={f.chip} onChip={f.setChip} query={f.query} onQuery={f.setQuery} placeholder="Address, city or ZIP"
+      />
+      {shown.length ? (
+        <ul className="mx-homes">
+          {shown.map((h, i) => (
+            <li key={h.id} style={{ ['--i' as string]: i }}>
+              <button type="button" className="mx-home" onClick={() => onOpen(h)} aria-label={`Open ${h.address}`}>
+                <span className={`mx-home-state is-${HOME_STATE(h)}`}>{HOME_STATE(h) === 'empty' ? 'Between tenants' : HOME_STATE(h) === 'renewal' ? 'Renewing' : 'Rented'}</span>
+                <HomePicture home={h} perms={perms} className="mx-home-pic" />
+                <span className="mx-home-addr">{h.address}</span>
+                <span className="mx-home-line">{homeLine(h, perms)}</span>
+                <span className="mx-home-open">Open <ArrowUpRight size={14} aria-hidden="true" /></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <Empty onReset={f.reset}>No home matches.</Empty>}
+    </>
+  );
+}
+
+/* ---------------- Repairs ---------------- */
+
+export function RepairsArea({ portfolio }: { portfolio: Portfolio }) {
+  const f = useFilters();
+  const rows: Item[] = useMemo(() => {
+    const out: Item[] = [];
+    for (const m of portfolio.care?.melds ?? []) out.push({
+      id: `m-${m.ref}`, date: m.opened ?? m.closed ?? '', title: m.title, home: m.home, kind: m.open ? 'open' : 'done', tone: m.open ? 'open' : 'done',
+      body: m.ref ? `Request ${m.ref}` : undefined,
+      right: m.open ? 'In progress' : m.days == null ? 'Done' : m.days === 0 ? 'Fixed same day' : `Fixed in ${m.days} ${m.days === 1 ? 'day' : 'days'}`,
+    });
+    for (const h of portfolio.homes) for (const w of h.workOrders) {
+      const near = out.find((o) => o.home === h.address && Math.abs(Date.parse(o.date) - Date.parse(w.date)) <= 3 * 86_400_000);
+      if (near) { if (w.costCents) near.right = <>{near.right} · {money(w.costCents)}</>; continue; }
+      out.push({
+        id: `w-${h.id}-${w.date}`, date: w.date, title: w.title, home: h.address, kind: w.state === 'done' ? 'done' : 'open', tone: w.state === 'done' ? 'done' : 'open',
+        right: w.state === 'done' ? (w.costCents ? money(w.costCents) : 'Done') : w.state === 'scheduled' ? 'Scheduled' : 'In progress',
+      });
+    }
+    return out.filter((r) => r.date).sort((a, b) => b.date.localeCompare(a.date));
+  }, [portfolio]);
+  const homes = [...new Set(rows.map((r) => r.home).filter(Boolean) as string[])];
+  const shown = rows.filter((r) => (f.chip === 'all' || r.kind === f.chip) && (!f.home || r.home === f.home) && matches(f.query, r.title, r.home, r.body));
+  return (
+    <>
+      <FilterBar
+        chips={[{ key: 'all', label: 'All', count: rows.length }, { key: 'open', label: 'In progress', count: count(rows, (r) => r.kind === 'open') }, { key: 'done', label: 'Done', count: count(rows, (r) => r.kind === 'done') }]}
+        chip={f.chip} onChip={f.setChip} homes={homes} home={f.home} onHome={f.setHome} query={f.query} onQuery={f.setQuery} placeholder="What was fixed"
+      />
+      {shown.length ? <MonthList items={shown} /> : <Empty onReset={f.reset}>No repair matches.</Empty>}
+    </>
+  );
+}
+
+/* ---------------- Updates ---------------- */
+
+const NEWS_KIND: Record<string, string> = { update: 'Weekly', payment: 'Money', repair: 'Repairs', showing: 'Showings', renewal: 'Renewals', document: 'Papers' };
+
+export function NewsArea({ portfolio }: { portfolio: Portfolio }) {
+  const f = useFilters();
+  const rows: Item[] = portfolio.feed.map((it, i) => ({ id: `f-${i}`, date: it.date, title: it.title, body: it.body, kind: it.kind, tone: it.isNew ? 'new' : undefined }));
+  const kinds = [...new Set(rows.map((r) => r.kind))];
+  const shown = rows.filter((r) => (f.chip === 'all' || r.kind === f.chip) && matches(f.query, r.title, r.body));
+  return (
+    <>
+      <FilterBar
+        chips={[{ key: 'all', label: 'All', count: rows.length }, ...kinds.map((k) => ({ key: k, label: NEWS_KIND[k] ?? k, count: count(rows, (r) => r.kind === k) }))]}
+        chip={f.chip} onChip={f.setChip} query={f.query} onQuery={f.setQuery} placeholder="Search updates"
+      />
+      {shown.length ? <MonthList items={shown} /> : <Empty onReset={f.reset}>No update matches.</Empty>}
+    </>
+  );
+}
+
+/* ---------------- Coming up ---------------- */
+
+const DATE_KIND: Record<string, string> = { lease: 'Leases', inspection: 'Inspections', insurance: 'Insurance', tax: 'Taxes' };
+
+export function AheadArea({ portfolio }: { portfolio: Portfolio }) {
+  const f = useFilters();
+  const rows: Item[] = [...portfolio.keyDates].sort((a, b) => a.date.localeCompare(b.date)).map((k, i) => ({
+    id: `k-${i}`, date: k.date, title: k.title, body: k.detail, kind: k.kind, href: k.href,
+    right: k.href ? <>Get ready <ArrowUpRight size={14} aria-hidden="true" /></> : <CalendarClock size={16} aria-hidden="true" />,
+  }));
+  const kinds = [...new Set(rows.map((r) => r.kind))];
+  const shown = rows.filter((r) => (f.chip === 'all' || r.kind === f.chip) && matches(f.query, r.title, r.body));
+  return (
+    <>
+      <FilterBar
+        chips={[{ key: 'all', label: 'All', count: rows.length }, ...kinds.map((k) => ({ key: k, label: DATE_KIND[k] ?? k, count: count(rows, (r) => r.kind === k) }))]}
+        chip={f.chip} onChip={f.setChip} query={f.query} onQuery={f.setQuery} placeholder="Search dates"
+      />
+      {shown.length ? <MonthList items={shown} upcoming /> : <Empty onReset={f.reset}>Nothing matches.</Empty>}
+    </>
+  );
+}
+
+/* ---------------- Papers ---------------- */
+
+const DOC_KIND: Record<string, string> = { agreement: 'Agreements', addendum: 'Addenda', lease: 'Leases', inspection: 'Inspections', tax: 'Tax forms', statement: 'Statements', sample: 'Samples' };
+
+export function PapersArea({ portfolio }: { portfolio: Portfolio }) {
+  const f = useFilters();
+  const rows: Item[] = [...portfolio.documents].sort((a, b) => b.date.localeCompare(a.date)).map((d, i) => ({
+    id: `d-${i}`, date: d.date, title: d.name, home: d.home ?? 'All homes', kind: d.kind, href: d.href,
+    right: <><FileText size={15} aria-hidden="true" /> {d.href ? 'Open' : 'On file'}</>,
+  }));
+  const kinds = [...new Set(rows.map((r) => r.kind))];
+  const homes = [...new Set(portfolio.documents.map((d) => d.home).filter(Boolean) as string[])];
+  const shown = rows.filter((r) => (f.chip === 'all' || r.kind === f.chip) && (!f.home || r.home === f.home) && matches(f.query, r.title, r.home));
+  return (
+    <>
+      <FilterBar
+        chips={[{ key: 'all', label: 'All', count: rows.length }, ...kinds.map((k) => ({ key: k, label: DOC_KIND[k] ?? k, count: count(rows, (r) => r.kind === k) }))]}
+        chip={f.chip} onChip={f.setChip} homes={homes} home={f.home} onHome={f.setHome} query={f.query} onQuery={f.setQuery} placeholder="Search papers"
+      />
+      {shown.length ? <MonthList items={shown} /> : <Empty onReset={f.reset}>No paper matches.</Empty>}
+    </>
+  );
+}

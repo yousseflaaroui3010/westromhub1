@@ -23,7 +23,7 @@ export type Kind = 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'de
 /** A bill on the management fee account is Westrom's fee, not a bill (owner, 2026-11-12). */
 const MANAGEMENT_FEE = /management\s+fee|mgmt\.?\s+fee/i;
 
-export interface Tx { date: string; typeId: number; amountCents: number; description: string | null; homeId: string | null; home: string | null }
+export interface Tx { date: string; typeId: number; amountCents: number; description: string | null; homeId: string | null; home: string | null; /** Rentvine's transaction id: the proof an owner can ask for. Missing in rows read before 2026-12-01. */ id?: string | null }
 
 export function parseTx(row: Obj): (Tx & { portfolioId: string }) | null {
   const t = unwrap(row, 'transaction');
@@ -33,7 +33,7 @@ export function parseTx(row: Obj): (Tx & { portfolioId: string }) | null {
   if (!portfolioId || !date || yes(t.isVoided) || !(typeId in MONEY)) return null;
   const prop = (row.property ?? {}) as Obj;
   return {
-    portfolioId, date, typeId, amountCents: Math.abs(cents(t.amount) ?? 0),
+    portfolioId, date, typeId, amountCents: Math.abs(cents(t.amount) ?? 0), id: text(t.transactionID) || null,
     description: text(t.description).slice(0, 160) || null,
     homeId: text(prop.propertyID) || null, home: text(prop.address ?? prop.name).slice(0, 120) || null,
   };
@@ -44,10 +44,34 @@ export function kindOf(t: Tx): { sign: 1 | -1; kind: Kind } {
   return { sign, kind: kind === 'bill' && MANAGEMENT_FEE.test(t.description ?? '') ? 'fee' : kind };
 }
 
+// Rentvine's generic bill labels say nothing to an owner: shown as "Invoice paid".
+export const billLabel = (d: string | null) => (!d || /^(uploaded )?invoice$/i.test(d.trim()) ? 'Invoice paid' : d);
+
+/** One line of a month, in an owner's words, with where it came from. */
+export interface Entry { date: string; kind: Kind; sign: 1 | -1; amountCents: number; home: string | null; label: string; source: 'Rentvine'; ref: string | null }
+export interface ExplainedMonth { month: string; entries: Entry[] }
+const MAX_ENTRIES = 150;
+
+/**
+ * A line's label. Rent and other tenant money never carry Rentvine's own text:
+ * it can name the tenant, and the portal shows owners initials only.
+ */
+function entryLabel(t: Tx, kind: Kind, sign: 1 | -1): string {
+  if (kind === 'rent') return sign > 0 ? 'Rent collected' : 'Rent returned';
+  if (kind === 'other') return sign > 0 ? 'Other tenant charges collected' : 'Other charges returned';
+  if (kind === 'owner in') return sign > 0 ? 'Money you added' : 'Money returned to you';
+  if (kind === 'fee') return "Westrom's management fee";
+  if (kind === 'paid') return sign < 0 ? 'Paid to you' : 'Payment to you reversed';
+  if (kind === 'deposit') return 'Tenant deposit';
+  return billLabel(t.description);
+}
+
 export interface MoneyMonth { month: string; rentCents: number; otherInCents: number; ownerInCents: number; billsCents: number; feesCents: number; paidCents: number }
 export interface LedgerSummary {
   months: MoneyMonth[];
   totals: Omit<MoneyMonth, 'month'>;
+  /** Every line of each month, for the statement explainer (same 12 months). */
+  explained: ExplainedMonth[];
   /** Bills paid for the homes (repairs, services), newest first. */
   bills: { date: string; home: string | null; homeId: string | null; description: string | null; amountCents: number }[];
   lastPaid: string | null;
@@ -67,12 +91,14 @@ export function summarize(txs: Tx[], now = Date.now()): LedgerSummary {
   const keys = monthsBack(now, 12);
   const by = new Map(keys.map((k) => [k, { month: k, rentCents: 0, otherInCents: 0, ownerInCents: 0, billsCents: 0, feesCents: 0, paidCents: 0 }]));
   const bills: LedgerSummary['bills'] = [];
+  const lines = new Map<string, Entry[]>(keys.map((k) => [k, []]));
   let lastPaid: string | null = null;
   for (const t of txs) {
     const m = by.get(t.date.slice(0, 7));
     if (!m) continue;
     const { sign, kind } = kindOf(t);
     const c = sign * t.amountCents;
+    lines.get(m.month)!.push({ date: t.date, kind, sign, amountCents: t.amountCents, home: t.home, label: entryLabel(t, kind, sign), source: 'Rentvine', ref: t.id ?? null });
     if (kind === 'rent') m.rentCents += c;
     else if (kind === 'other') m.otherInCents += c;
     else if (kind === 'owner in') m.ownerInCents += c;
@@ -86,7 +112,11 @@ export function summarize(txs: Tx[], now = Date.now()): LedgerSummary {
     billsCents: s.billsCents + m.billsCents, feesCents: s.feesCents + m.feesCents, paidCents: s.paidCents + m.paidCents,
   }), { rentCents: 0, otherInCents: 0, ownerInCents: 0, billsCents: 0, feesCents: 0, paidCents: 0 });
   bills.sort((a, b) => b.date.localeCompare(a.date));
-  return { months, totals, bills: bills.slice(0, 40), lastPaid };
+  const explained = keys.map((k) => ({
+    month: k,
+    entries: lines.get(k)!.sort((a, b) => a.date.localeCompare(b.date)).slice(0, MAX_ENTRIES),
+  }));
+  return { months, totals, explained, bills: bills.slice(0, 40), lastPaid };
 }
 
 export const LEDGER_PAGE = 100;

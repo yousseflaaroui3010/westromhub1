@@ -3,7 +3,7 @@
 // The output matches the page's Portfolio type (src/portfolio/data.ts).
 
 import { permissions, tenantLabel, type Role } from './access';
-import type { LedgerSummary } from './ledger';
+import { billLabel, type LedgerSummary } from './ledger';
 import type { PortfolioData, PortfolioHome } from './rentvine';
 
 type Style = 'ranch' | 'twostory' | 'cottage' | 'modern' | 'duplex';
@@ -105,8 +105,6 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
   const melds = !perms.has('homes:view') ? [] : data.homes.flatMap((h) => (h.melds ?? []).map((m) => ({
     ...m, home: h.address, days: m.opened && m.closed ? Math.max(0, Math.round((Date.parse(m.closed) - Date.parse(m.opened)) / 86_400_000)) : null,
   }))).sort((a, b) => (b.opened ?? '').localeCompare(a.opened ?? ''));
-  // Rentvine's generic bill labels say nothing to an owner: shown as "Invoice paid".
-  const billLabel = (d: string | null) => (!d || /^(uploaded )?invoice$/i.test(d.trim()) ? 'Invoice paid' : d);
   const repairs = !money || !moved ? [] : ledger!.bills.map((b) => ({ date: b.date, home: b.home, description: billLabel(b.description), amountCents: b.amountCents }));
   const care = (repairs.length || melds.length || meldsSetUp) ? { repairs, melds, meldsSetUp } : undefined;
 
@@ -172,6 +170,8 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     stage: role === 'prospect' ? 'prospect' : 'owner',
     since: data.since ? data.since.slice(0, 4) : '',
     homes, ledger: months, statements, feed, keyDates, documents, year, care,
+    // Every line of each month with its Rentvine entry, for "your statement, explained".
+    explained: money && moved ? ledger!.explained : undefined,
     manager: WESTROM_CONTACT,
     real: true,
     // Owner names and emails only for staff, who send the invites.
