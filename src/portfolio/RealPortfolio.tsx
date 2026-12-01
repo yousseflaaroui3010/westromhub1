@@ -7,6 +7,7 @@ import { Frame, type MenuItem } from './Frame';
 import { BlobReveal, HouseArt, HouseBlueprint } from './HouseArt';
 import { Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, Updates } from './sections';
 import { Reveal, fmtDate } from './ui';
+import { StatementsChapter } from './statements';
 
 // The real owner portfolio page: signed in, data from Rentvine through our
 // API. Nothing real is in this code; it all comes from /api/portal, which
@@ -281,6 +282,7 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
   if (p) {
     if (perms.has('homes:view') && p.homes.length) menu.push({ label: 'Homes', href: '#homes' });
     if (perms.has('money:view') && p.ledger.length) menu.push({ label: 'Money', href: '#money' });
+    if (perms.has('money:view') && p.explained?.some((m) => m.entries.length)) menu.push({ label: 'Statements', href: '#explained' });
     if (perms.has('alerts:view')) menu.push({ label: 'Ahead', href: '#ahead' });
     if (perms.has('documents:view') && p.documents.length) menu.push({ label: 'Papers', href: '#papers' });
     if (perms.has('members:view')) menu.push({ label: 'Access', href: '#access' });
@@ -333,6 +335,7 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
       <Manifesto portfolio={p} perms={perms} />
       {perms.has('homes:view') && p.homes.length > 0 && <Homes portfolio={p} perms={perms} onOpen={setOpen} />}
       {perms.has('money:view') && p.ledger.length > 0 && <Money portfolio={p} perms={perms} />}
+      {perms.has('money:view') && p.explained && <StatementsChapter portfolio={p} />}
       {p.care && (perms.has('money:view') || perms.has('homes:view')) && <CareChapter portfolio={p} />}
       {perms.has('feed:view') && p.feed.length > 0 && <Updates portfolio={p} />}
       {perms.has('alerts:view') && p.keyDates.length > 0 && <Ahead portfolio={p} />}

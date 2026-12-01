@@ -77,6 +77,19 @@ export interface MeldItem { ref: string | null; title: string; status: string; p
 export interface Care { repairs: Repair[]; melds: MeldItem[]; meldsSetUp: boolean }
 export interface KeyDate { date: string; title: string; detail: string; href?: string; kind: 'tax' | 'insurance' | 'lease' | 'inspection' }
 
+/** One line of a month's money, with where it came from (the statement explainer). */
+export interface Entry {
+  date: string;
+  kind: 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'deposit';
+  sign: 1 | -1;
+  amountCents: number;
+  home: string | null;
+  label: string;
+  source: 'Rentvine' | 'Propertyware' | 'Sample';
+  ref: string | null;
+}
+export interface ExplainedMonth { month: string; entries: Entry[] }
+
 export interface Portfolio {
   id: string;
   name: string;
@@ -94,6 +107,8 @@ export interface Portfolio {
   real?: boolean;
   year?: YearTotals;
   care?: Care;
+  /** Every line of each month with its source entry (real portfolios, money:view only). */
+  explained?: ExplainedMonth[];
   /** Owners on the Rentvine portfolio: sent to staff only, for invites. */
   contacts?: { name: string; email: string | null; share: number | null }[];
 }
