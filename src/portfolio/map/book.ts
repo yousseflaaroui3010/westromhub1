@@ -14,7 +14,8 @@ import type { Entry, Home, Portfolio } from '../data';
 
 export type Kind = 'rent' | 'late fee' | 'fee' | 'repair' | 'payout';
 export type Source = 'Rentvine' | 'Propertyware' | 'Sample';
-export interface DocRef { id: string; name: string; kind: 'invoice' | 'lease' | 'agreement' | 'statement' | 'photos' }
+/** `href`: a real document to open; without it the demo shows a sample rendering. */
+export interface DocRef { id: string; name: string; kind: 'invoice' | 'lease' | 'agreement' | 'statement' | 'photos'; href?: string }
 export interface TrailStep { date: string | null; title: string; detail?: string; doc?: DocRef }
 export interface Line {
   id: string;
@@ -28,6 +29,8 @@ export interface Line {
   ref: string | null;
   /** Tenant initials only, never names. */
   who?: string;
+  /** Rentvine's bill (real repair and fee lines): the page fetches its PDF and attachments. */
+  billId?: string | null;
   trail: TrailStep[];
   docs: DocRef[];
 }
@@ -237,6 +240,7 @@ export function fromExplained(p: Portfolio): BookMonth[] {
       label: e.label,
       source: e.source,
       ref: e.ref,
+      billId: e.billId ?? null,
       docs: [],
       trail: e.source === 'Propertyware'
         ? [{ date: e.date, title: 'Posted in Propertyware', detail: e.ref ? `Entry ${e.ref}` : undefined }, { date: null, title: "Copied, unchanged, into Westrom's archive" }]

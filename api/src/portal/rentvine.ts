@@ -19,6 +19,13 @@ export interface RvApi {
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
 export const SNAPSHOT_VERSION = 6;
+export const LISTS_VERSION = 2;
+
+/** A record's files as a list, whatever wrapper Rentvine answered with. */
+export function fileList(answer: unknown): Obj[] {
+  return Array.isArray(answer) ? answer as Obj[]
+    : ['contents', 'files', 'items', 'data'].map((k) => (answer as Obj | null)?.[k]).find(Array.isArray) as Obj[] | undefined ?? rows(answer);
+}
 
 export const RENTVINE_CDN = 'https://cdn.rentvine.com/';
 const PORTFOLIO_TYPE = '11';
@@ -41,7 +48,7 @@ function firstImage(answer: unknown, objectId: string, objectType: string): stri
 }
 
 /** One record's files: the attachments path first, the paths listing as the fallback (as the deposit dashboard reads them). */
-async function recordFiles(api: RvApi, objectId: string, objectType: string): Promise<unknown> {
+export async function recordFiles(api: RvApi, objectId: string, objectType: string): Promise<unknown> {
   try { return await api.get(`files/attachments/${objectType}/${encodeURIComponent(objectId)}`); }
   catch { return api.get('paths/1/contents', { objectID: objectId, objectTypeID: objectType }); }
 }
@@ -79,6 +86,8 @@ export interface Lists {
   portfolios: PortfolioRow[]; owners: OwnerRow[]; properties: PropertyRow[]; units: UnitRow[]; leases: LeaseRow[];
   /** Missing in lists saved before 2026-11-16: those are read again. */
   listings?: ListingRow[];
+  /** Shape version of these lists: 2 adds pending and closed leases and the turnover dates. */
+  v?: number;
 }
 
 export function parseListing(row: Obj): ListingRow | null {
@@ -174,7 +183,7 @@ export async function loadLists(api: RvApi): Promise<Lists> {
   } catch { /* active leases only */ }
   // Every listing, active or not, with its main picture (as the deposit dashboard's Homes to market reads them).
   const listings = keep(await api.pages('properties/listings/search', {}, 60), parseListing);
-  return { portfolios, owners, properties, units, leases, listings };
+  return { portfolios, owners, properties, units, leases, listings, v: LISTS_VERSION };
 }
 
 /** `photos`: homes with a picture on their Rentvine listing. */

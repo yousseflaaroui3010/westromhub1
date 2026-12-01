@@ -99,6 +99,8 @@ export interface Entry {
   label: string;
   source: 'Rentvine' | 'Propertyware' | 'Sample';
   ref: string | null;
+  /** Rentvine's bill behind a repair or fee line: its PDF and attached invoices are the proof. */
+  billId?: string | null;
 }
 /** `partial`: fees and repairs not copied yet (Propertyware months before the key may read them). */
 export interface ExplainedMonth { month: string; entries: Entry[]; partial?: boolean }

@@ -62,7 +62,7 @@ const fakeRentvine: RvApi & { download(path: string): Promise<{ bytes: ArrayBuff
     // A year of the account's transactions (one page): rent, Westrom's fee (once as a bill on the fee account), a repair, a payout.
     if (path === 'accounting/transactions/search') {
       const tx = (id: number, typeId: number, amount: string, date: string, description: string, pf = 501, prop = 11) =>
-        ({ transaction: { transactionID: id, transactionTypeID: typeId, amount, datePosted: `${date} 10:00:00`, description, isVoided: 0 }, portfolio: { portfolioID: pf }, property: { propertyID: prop, address: prop === 11 ? '412 Larkspur Bend' : '2207 Mesquite Trail' } });
+        ({ transaction: { transactionID: id, transactionTypeID: typeId, amount, datePosted: `${date} 10:00:00`, description, isVoided: 0, billID: id === 3 ? 300 : id === 7 ? 700 : null }, portfolio: { portfolioID: pf }, property: { propertyID: prop, address: prop === 11 ? '412 Larkspur Bend' : '2207 Mesquite Trail' } });
       return [
         tx(1, 2, '2150.00', '2026-10-03', 'Rent'), tx(2, 14, '215.00', '2026-10-05', 'Management fee'),
         tx(3, 8, '185.00', '2026-10-12', 'Garbage disposal replaced'), tx(4, 16, '1750.00', '2026-10-20', 'Owner payment'),
@@ -72,6 +72,11 @@ const fakeRentvine: RvApi & { download(path: string): Promise<{ bytes: ArrayBuff
       ];
     }
     // 2207 Mesquite Trail has no listing picture, only a photo on the unit's Files tab.
+    // The repair's bill (object type 5): its invoice, and a stray screening file that must never go out.
+    if (path === 'files/attachments/5/300') return [
+      { file: { fileID: 980, name: 'Lone Star Appliance INV-4411.pdf', objectID: 300, objectTypeID: 5, dateTimeCreated: '2026-10-12 09:00:00' } },
+      { file: { fileID: 981, name: 'Screening report.pdf', objectID: 300, objectTypeID: 5 } },
+    ];
     // The closed lease's files: the walk report, the deposit letter, and the application (never shown to owners).
     if (path === 'files/attachments/4/2') return [
       { file: { fileID: 960, name: 'Move Out Inspection - Sam Doe.pdf', objectID: 2, objectTypeID: 4, dateTimeCreated: '2026-11-01 09:00:00' } },
@@ -323,6 +328,23 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect(p.care.meldsSetUp).toBe(false);
     expect(p.feed[0]).toMatchObject({ kind: 'payment', title: '$1,750 paid to you', date: '2026-10-20' });
     expect(JSON.stringify(p)).not.toContain('185000'); // another owner's rent (13 Kegs, $1,850) never shows
+    // The repair line points to its bill, whose PDF and invoice are the proof.
+    const repair = p.explained.flatMap((m: { entries: { billId?: string; label: string }[] }) => m.entries).find((e: { label: string }) => e.label === 'Garbage disposal replaced');
+    expect(repair.billId).toBe('300');
+    const bill = await (await get('/portfolios/501/bills/300', staff)).json();
+    expect(bill).toEqual({
+      pdf: '/api/portal/portfolios/501/bills/300/pdf',
+      files: [{ label: 'Invoice', kind: 'invoice', date: '2026-10-12', href: '/api/portal/portfolios/501/bills/300/files/980' }],
+    });
+    const pdf = await get('/portfolios/501/bills/300/pdf', staff);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get('content-type')).toBe('application/pdf');
+    expect(calls).toContain('accounting/bills/300/print');
+    const inv = await get('/portfolios/501/bills/300/files/980', staff);
+    expect(inv.headers.get('content-disposition')).toBe('attachment; filename="Invoice 2026-10-12.pdf"');
+    expect((await get('/portfolios/501/bills/300/files/981', staff)).status).toBe(404); // the screening file
+    expect((await get('/portfolios/501/bills/700', staff)).status).toBe(404); // another portfolio's bill
+    expect((await get('/portfolios/501/bills/abc', staff)).status).toBe(404);
   });
 
   it('signs an owner in with the email Rentvine has, and shows only their portfolio', async () => {
