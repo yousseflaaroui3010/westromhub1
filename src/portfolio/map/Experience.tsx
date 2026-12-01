@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import type { Membership, Permission, Role } from '../access';
+import type { Permission } from '../access';
 type Perms = ReadonlySet<Permission>;
 import type { Home, Portfolio } from '../data';
-import { Access, HomeDrawer } from '../sections';
-import { DEMO_STORY, StoryChapter } from '../story';
+import { HomeDrawer } from '../sections';
+import { StoryChapter } from '../story';
+import { floorName, floorOf, storyFor } from './homeStory';
 import { TODAY, fmtDate, reducedMotion } from '../ui';
 import { bookFor } from './book';
 import { EstateMap, type HubFacts } from './EstateMap';
@@ -46,18 +47,33 @@ function hubFacts(p: Portfolio, firstName: string): HubFacts {
     ? [units.length === 1 ? 'Your home is' : `All ${units.length} homes are`, 'earning.']
     : [`${earning} of ${units.length} ${units.length === 1 ? 'home' : 'homes'}`, 'earning.'];
   const sub = empty.length === 1 ? `${empty[0].address} is between tenants.` : empty.length > 1 ? `${empty.length} homes are between tenants.` : undefined;
-  const next = new Date(TODAY);
-  next.setMonth(next.getMonth() + (TODAY.getDate() >= 15 ? 1 : 0), 15);
-  return { hello: `${greeting()}, ${firstName}`, headline, sub, streak: onTimeStreak(p), nextPayout: fmtDate(next.toISOString().slice(0, 10), { month: 'short', day: 'numeric' }) };
+  // The demo pays on the 15th; a real payout date is not known ahead, so it is not promised.
+  let nextPayout: string | null = null;
+  if (!p.real) {
+    const next = new Date(TODAY);
+    next.setMonth(next.getMonth() + (TODAY.getDate() >= 15 ? 1 : 0), 15);
+    nextPayout = fmtDate(next.toISOString().slice(0, 10), { month: 'short', day: 'numeric' });
+  }
+  return { hello: `${greeting()}, ${firstName}`, headline, sub, streak: onTimeStreak(p), nextPayout };
 }
 
-export function Experience({ portfolio, perms, role, firstName, members }: {
-  portfolio: Portfolio; perms: Perms; role: Role; firstName: string; members: Membership[];
+/**
+ * The owner experience: the map and the areas it opens. Used by the demo and by
+ * the signed-in page; the parts that differ (who has access, the home drawer's
+ * staff tools) come in as props.
+ */
+export function Experience({ portfolio, perms, firstName, people, access, drawer }: {
+  portfolio: Portfolio; perms: Perms; firstName: string;
+  /** How many people are on the portfolio, when known. */
+  people: number | null;
+  /** The "Who has access" area. */
+  access: ReactNode;
+  /** The home drawer (defaults to the read-only one). */
+  drawer?: (home: Home, close: () => void) => ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
   const want = (params.get('s') as StationKey | null) ?? null;
   const book = useMemo(() => bookFor(portfolio), [portfolio]);
-  const people = members.filter((m) => m.portfolioId === portfolio.id).length;
   const stations = useMemo(() => buildStations(portfolio, perms, book, people), [portfolio, perms, book, people]);
   const facts = useMemo(() => hubFacts(portfolio, firstName), [portfolio, firstName]);
   const [seen, setSeen] = useState(() => loadSeen(portfolio.id));
@@ -178,6 +194,7 @@ export function Experience({ portfolio, perms, role, firstName, members }: {
   });
 
   const st = stations.find((s) => s.key === shown) ?? null;
+  const turning = portfolio.homes.find((h) => ['ready', 'market', 'moveout', 'movein'].includes(floorOf(h))) ?? null;
 
   return (
     <>
@@ -192,14 +209,22 @@ export function Experience({ portfolio, perms, role, firstName, members }: {
           <AreaShell station={st} onBack={back}>
             {st.key === 'money' && <MoneyArea portfolio={portfolio} book={book} />}
             {st.key === 'homes' && <HomesArea portfolio={portfolio} perms={perms} onOpen={setHome} />}
-            {st.key === 'story' && <div className="mx-embed is-navy"><StoryChapter story={DEMO_STORY} /></div>}
+            {st.key === 'story' && turning && (
+              <>
+                <div className="mx-home-view-head is-solo">
+                  <h3 className="mx-home-view-addr">{turning.address}</h3>
+                  <p className="mx-home-view-sub">Between tenants · {floorName(floorOf(turning))}</p>
+                </div>
+                <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, portfolio.real ? new Date() : TODAY, !!portfolio.real)} /></div>
+              </>
+            )}
             {st.key === 'repairs' && <RepairsArea portfolio={portfolio} />}
             {st.key === 'news' && <NewsArea portfolio={portfolio} />}
             {st.key === 'ahead' && <AheadArea portfolio={portfolio} />}
             {st.key === 'papers' && <PapersArea portfolio={portfolio} />}
-            {st.key === 'access' && <div className="mx-embed"><Access portfolio={portfolio} members={members} perms={perms} role={role} /></div>}
+            {st.key === 'access' && <div className="mx-embed">{access}</div>}
           </AreaShell>
-          {home && <HomeDrawer home={home} portfolio={portfolio} perms={perms} onClose={() => setHome(null)} />}
+          {home && (drawer ? drawer(home, () => setHome(null)) : <HomeDrawer home={home} portfolio={portfolio} perms={perms} onClose={() => setHome(null)} />)}
         </div>
       )}
     </>

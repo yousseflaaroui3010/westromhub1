@@ -7,6 +7,8 @@ import { Frame, type MenuItem } from './Frame';
 import { BlobReveal, HouseArt, HouseBlueprint } from './HouseArt';
 import { Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, Updates } from './sections';
 import { Reveal, fmtDate } from './ui';
+import { Experience } from './map/Experience';
+import './map/map.css';
 
 // The real owner portfolio page: signed in, data from Rentvine through our
 // API. Nothing real is in this code; it all comes from /api/portal, which
@@ -278,7 +280,9 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
   const firstName = me.user!.name.split(' ')[0];
 
   const menu: MenuItem[] = [];
-  if (p) {
+  // Owners get the estate map; a proposal keeps the long page.
+  const mapView = !!p && p.stage !== 'prospect';
+  if (p && !mapView) {
     if (perms.has('homes:view') && p.homes.length) menu.push({ label: 'Homes', href: '#homes' });
     if (perms.has('money:view') && p.ledger.length) menu.push({ label: 'Money', href: '#money' });
     if (perms.has('alerts:view')) menu.push({ label: 'Ahead', href: '#ahead' });
@@ -329,34 +333,51 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
           {answer.preview ? 'Owner view · back to staff view' : 'See it as the owner sees it'}
         </button>
       )}
-      <Hero portfolio={p} firstName={answer.preview ? (ownerFirst || p.shortName) : firstName} perms={perms} role={role} />
-      <Manifesto portfolio={p} perms={perms} />
-      {perms.has('homes:view') && p.homes.length > 0 && <Homes portfolio={p} perms={perms} onOpen={setOpen} />}
-      {perms.has('money:view') && p.ledger.length > 0 && <Money portfolio={p} perms={perms} />}
-      {p.care && (perms.has('money:view') || perms.has('homes:view')) && <CareChapter portfolio={p} />}
-      {perms.has('feed:view') && p.feed.length > 0 && <Updates portfolio={p} />}
-      {perms.has('alerts:view') && p.keyDates.length > 0 && <Ahead portfolio={p} />}
-      {perms.has('documents:view') && p.documents.length > 0 && <Papers portfolio={p} />}
-      {perms.has('members:view') && <RealAccess portfolio={p} role={role} perms={perms} />}
+      {mapView ? (
+        <Experience
+          key={`${id}:${answer.preview ?? ''}`}
+          portfolio={p} perms={perms} firstName={answer.preview ? (ownerFirst || p.shortName) : firstName} people={null}
+          access={<RealAccess portfolio={p} role={role} perms={perms} />}
+          drawer={(home, close) => drawer(home, close)}
+        />
+      ) : (
+        <>
+          <Hero portfolio={p} firstName={answer.preview ? (ownerFirst || p.shortName) : firstName} perms={perms} role={role} />
+          <Manifesto portfolio={p} perms={perms} />
+          {perms.has('homes:view') && p.homes.length > 0 && <Homes portfolio={p} perms={perms} onOpen={setOpen} />}
+          {perms.has('money:view') && p.ledger.length > 0 && <Money portfolio={p} perms={perms} />}
+          {p.care && (perms.has('money:view') || perms.has('homes:view')) && <CareChapter portfolio={p} />}
+          {perms.has('feed:view') && p.feed.length > 0 && <Updates portfolio={p} />}
+          {perms.has('alerts:view') && p.keyDates.length > 0 && <Ahead portfolio={p} />}
+          {perms.has('documents:view') && p.documents.length > 0 && <Papers portfolio={p} />}
+          {perms.has('members:view') && <RealAccess portfolio={p} role={role} perms={perms} />}
+        </>
+      )}
       {staff && answer.notes && answer.notes.length > 0 && (
         <section className="pf-chapter pf-notes" data-tone="paper"><div className="pf-chapter-in"><p className="pf-kicker">Staff only · what Rentvine did not send</p><ul>{answer.notes.map((n) => <li key={n}>{n}</li>)}</ul></div></section>
       )}
-      <Footer portfolio={p} />
-      {open && <HomeDrawer home={p.homes.find((h) => h.id === open.id) ?? open} portfolio={p} perms={perms} onClose={close}
-        photoTools={staff && !answer.preview ? {
+      {!mapView && <Footer portfolio={p} />}
+      {!mapView && open && drawer(open, close)}
+    </Frame>
+  );
+
+  function drawer(home: Home, onClose: () => void) {
+    return (
+      <HomeDrawer home={p!.homes.find((h) => h.id === home.id) ?? home} portfolio={p!} perms={perms} onClose={onClose}
+        photoTools={staff && !answer!.preview ? {
           add: async (file) => {
             if (file.size > 8 * 1024 * 1024) return 'That picture is too large. Please use one under 8 MB.';
             try {
-              const res = await fetch(`/api/portal/portfolios/${id}/photo/${encodeURIComponent(open.id)}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+              const res = await fetch(`/api/portal/portfolios/${id}/photo/${encodeURIComponent(home.id)}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
               if (!res.ok) return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'The picture did not save. Please try again.';
             } catch { return 'You seem to be offline. Check the connection and try again.'; }
             setTick((t) => t + 1);
             return null;
           },
-          remove: async () => { await call(`/portfolios/${id}/photo/${encodeURIComponent(open.id)}/remove`, {}); setTick((t) => t + 1); },
-        } : undefined} />}
-    </Frame>
-  );
+          remove: async () => { await call(`/portfolios/${id}/photo/${encodeURIComponent(home.id)}/remove`, {}); setTick((t) => t + 1); },
+        } : undefined} />
+    );
+  }
 }
 
 /* ── People and invites ──────────────────────────────── */

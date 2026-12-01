@@ -39,6 +39,8 @@ export interface HomeStory {
   backToEarning?: string;
   badges: string[];
   milestones: Milestone[];
+  /** What the owner needs to do now (finishes "Your move: …"). */
+  yourMove?: string;
 }
 
 /** Bottom to top: a home's year, as an owner lives it. */
@@ -168,7 +170,7 @@ export function StoryChapter({ story }: { story: HomeStory }) {
                   <span className="pf-floor-label">
                     <span className="pf-floor-name">{f.name}</span>
                     <span className="pf-floor-sub">
-                      {state === 'done' ? <><Check size={12} aria-hidden="true" /> Done</> : state === 'now' ? `Now · ${count} of ${total} steps` : 'Coming up'}
+                      {state === 'done' ? <><Check size={12} aria-hidden="true" /> Done</> : state === 'now' ? `Now · step ${Math.min(total, count + 1)} of ${total}` : 'Coming up'}
                     </span>
                   </span>
                 </button>
@@ -236,7 +238,7 @@ export function StoryChapter({ story }: { story: HomeStory }) {
 
             {floor === story.current && (
               <p className="pf-story-move">
-                <strong>Your move:</strong> nothing right now. We'll call or email you when the home is ready to price.
+                <strong>Your move:</strong> {story.yourMove ?? "nothing right now. We'll call or email you when the home is ready to price."}
               </p>
             )}
           </div>
