@@ -3,17 +3,13 @@ import { TaxAnalysis } from './TaxAnalysis';
 import { PageHero } from './PageHero';
 import { ArrowRight, FileText, Users, Scale, ListChecks, Lock } from 'lucide-react';
 import { COUNTIES } from '../lib/constants';
+import { PROTEST_COMPANIES } from '../lib/resources';
 
 const EVIDENCE_TOOLS = [
   { name: 'Zillow', url: 'https://www.zillow.com', description: 'Check the estimated market value (Zestimate).' },
   { name: 'Realtor.com', url: 'https://www.realtor.com', description: 'Compare a second market value estimate.' },
 ];
 
-const PROTEST_COMPANIES = [
-  { name: 'Texas Tax Protest', website: 'https://www.texastaxprotest.com/' },
-  { name: 'Ownwell', website: 'https://www.ownwell.com/' },
-  { name: "O'Connor & Associates", website: 'https://www.poconnor.com/' },
-];
 
 function ToolGuidance() {
   return (

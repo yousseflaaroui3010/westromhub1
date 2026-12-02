@@ -2,6 +2,7 @@ import { InsuranceAnalysis } from './InsuranceAnalysis';
 import { PageHero } from './PageHero';
 import { Shield, FileWarning, TrendingDown, Mail, Phone, Globe, Info } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { BROKER_DISCLAIMER, INSURANCE_BROKERS } from '../lib/resources';
 
 const RISKS = [
   {
@@ -83,56 +84,30 @@ export function InsuranceView() {
           </div>
 
           <div className="mt-10 grid gap-5 md:grid-cols-2">
-            <article className="card flex flex-col p-7">
-              <h3 className="font-heading text-xl font-bold text-ink">Gracie Davis</h3>
-              <p className="mt-1 font-semibold text-secondary">Family First Insurance Agency</p>
-              <p className="mt-4 flex-grow leading-relaxed text-on-surface-variant">
-                Family First is an independent, family-owned agency offering access to over 30 carriers. They focus on
-                providing fast, friendly service from local Texas agents to ensure your investments are insured properly
-                with the best options and coverage.
-              </p>
-              <ul className="mt-6 space-y-2.5 border-t border-line pt-5">
-                <ContactLine icon={<Mail className="h-4 w-4" aria-hidden="true" />}>
-                  <a className="text-link" href="mailto:gracie.davis@familyfirstinsurance.agency">gracie.davis@familyfirstinsurance.agency</a>
-                </ContactLine>
-                <ContactLine icon={<Phone className="h-4 w-4" aria-hidden="true" />}>Contact for phone number</ContactLine>
-                <ContactLine icon={<Globe className="h-4 w-4" aria-hidden="true" />}>Contact for website</ContactLine>
-              </ul>
-            </article>
-
-            <article className="card flex flex-col p-7">
-              <h3 className="font-heading text-xl font-bold text-ink">Garret Nees</h3>
-              <p className="mt-1 font-semibold text-secondary">Farmers Insurance</p>
-              <p className="mt-4 flex-grow leading-relaxed text-on-surface-variant">
-                As a dedicated Farmers Insurance agent, Garret specializes in helping property owners understand their
-                coverage options. He works closely with investors to identify potential gaps and structure policies that
-                protect their real estate portfolios effectively.
-              </p>
-              <ul className="mt-6 space-y-2.5 border-t border-line pt-5">
-                <ContactLine icon={<Mail className="h-4 w-4" aria-hidden="true" />}>
-                  <a className="text-link" href="mailto:gnees@farmersagent.com">gnees@farmersagent.com</a>
-                </ContactLine>
-                <ContactLine icon={<Phone className="h-4 w-4" aria-hidden="true" />}>Contact for phone number</ContactLine>
-                <ContactLine icon={<Globe className="h-4 w-4" aria-hidden="true" />}>
-                  <a
-                    className="text-link"
-                    href="https://agents.farmers.com/tx/n-richland-hills/garrett-nees/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    agents.farmers.com: Garret Nees
-                  </a>
-                </ContactLine>
-              </ul>
-            </article>
+            {INSURANCE_BROKERS.map((b) => (
+              <article key={b.email} className="card flex flex-col p-7">
+                <h3 className="font-heading text-xl font-bold text-ink">{b.name}</h3>
+                <p className="mt-1 font-semibold text-secondary">{b.agency}</p>
+                <p className="mt-4 flex-grow leading-relaxed text-on-surface-variant">{b.about}</p>
+                <ul className="mt-6 space-y-2.5 border-t border-line pt-5">
+                  <ContactLine icon={<Mail className="h-4 w-4" aria-hidden="true" />}>
+                    <a className="text-link" href={`mailto:${b.email}`}>{b.email}</a>
+                  </ContactLine>
+                  <ContactLine icon={<Phone className="h-4 w-4" aria-hidden="true" />}>Contact for phone number</ContactLine>
+                  <ContactLine icon={<Globe className="h-4 w-4" aria-hidden="true" />}>
+                    {b.website ? (
+                      <a className="text-link" href={b.website.href} target="_blank" rel="noopener noreferrer">{b.website.label}</a>
+                    ) : 'Contact for website'}
+                  </ContactLine>
+                </ul>
+              </article>
+            ))}
           </div>
 
           <p className="mt-6 flex items-start gap-2.5 rounded-xl bg-primary-soft p-4 text-sm leading-relaxed text-primary">
             <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              <strong>Disclaimer:</strong> Westrom Group has no official affiliation with these brokers and receives
-              absolutely no kickbacks or compensation for these referrals. We are simply sharing contacts that we have
-              worked with personally.
+              <strong>Disclaimer:</strong> {BROKER_DISCLAIMER}
             </span>
           </p>
         </section>

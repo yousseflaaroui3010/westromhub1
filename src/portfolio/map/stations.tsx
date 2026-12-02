@@ -5,8 +5,9 @@ import { DEMO_STORY } from '../story';
 import { floorName, floorOf, storyFor } from './homeStory';
 import { TODAY, daysFromToday, fmtDate, money } from '../ui';
 import { totals, type BookMonth } from './book';
+import { inProtestSeason } from '../../lib/resources';
 
-export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'access';
+export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'resources' | 'access';
 
 export interface Station {
   key: StationKey;
@@ -26,7 +27,7 @@ export interface Station {
 
 export const HUES: Record<StationKey, string> = {
   homes: '#3f6187', story: '#c38b2c', money: '#2f7a55', repairs: '#b4532f',
-  news: '#a8170f', ahead: '#6a4c7a', papers: '#1d3557', access: '#2f6f6a',
+  news: '#a8170f', ahead: '#6a4c7a', papers: '#1d3557', resources: '#5f7431', access: '#2f6f6a',
 };
 
 export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number | null): Station[] {
@@ -42,6 +43,8 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
   const next = [...p.keyDates].filter((k) => daysFromToday(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
   const demoTurn = !p.real && turning?.address === DEMO_STORY.address;
   const turnStory = turning ? storyFor(turning, today, !!p.real, { melds: p.care?.melds }) : null;
+  // Resources: tax and insurance help for every owner. In protest season (Jan 1 to May 15) it says so, once a season.
+  const season = inProtestSeason(today);
   const storyDay = turnStory?.turnoverStarted ? Math.max(1, Math.round((today.getTime() - new Date(turnStory.turnoverStarted).getTime()) / 86_400_000)) : null;
 
   const all: (Station & { perm: string; show: boolean })[] = [
@@ -67,9 +70,15 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
     },
     { key: 'ahead', perm: 'alerts:view', show: p.keyDates.length > 0, name: 'Coming up', hue: HUES.ahead, status: next ? `Next: ${fmtDate(next.date, { month: 'short', day: 'numeric' })}` : 'Nothing soon', news: 0, newsKey: '' },
     { key: 'papers', perm: 'documents:view', show: p.documents.length + papers > 0, name: 'Papers', hue: HUES.papers, status: `${p.documents.length + papers} files`, news: 0, newsKey: '' },
+    {
+      key: 'resources', perm: '*', show: true, name: 'Resources', hue: HUES.resources,
+      status: season ? 'Protest by May 15' : 'Taxes & insurance',
+      news: season ? 1 : 0, newsKey: season ? `resources-protest-${today.getFullYear()}` : '',
+      nudge: season ? 'Protest season: check your appraisal notice, and protest by May 15 if the value is too high.' : undefined,
+    },
     { key: 'access', perm: 'members:view', show: true, name: 'Who has access', hue: HUES.access, status: members === null ? 'Owners and helpers' : `${members} ${members === 1 ? 'person' : 'people'}`, news: 0, newsKey: '' },
   ];
-  return all.filter((s) => s.show && perms.has(s.perm as Permission)).map((s): Station => ({ key: s.key, name: s.name, status: s.status, news: s.news, newsKey: s.newsKey, progress: s.progress, hue: s.hue, nudge: s.nudge }));
+  return all.filter((s) => s.show && (s.perm === '*' || perms.has(s.perm as Permission))).map((s): Station => ({ key: s.key, name: s.name, status: s.status, news: s.news, newsKey: s.newsKey, progress: s.progress, hue: s.hue, nudge: s.nudge }));
 }
 
 /* ---------------- Illustrations: one small building or object per station ---------------- */
@@ -154,6 +163,18 @@ export function StationArt({ k, hue, lit = true }: { k: StationKey; hue: string;
         <path d="M19 32h18M19 38h18M19 44h12" strokeWidth={1.2} />
         <path d="M40 54h18V34H40Z" fill={hue} />
         <path d="M44 42h10M44 47h7" stroke={PAPER} />
+      </svg>
+    );
+    case 'resources': return (
+      <svg {...common}>
+        <path d="M6 18c8-3 16-3 24 2v32c-8-5-16-5-24-2Z" fill={PAPER} />
+        <path d="M30 20c6-5 14-5 22-2v18" fill={PAPER} />
+        <path d="M11 26c5-1 10-1 14 1M11 33c5-1 10-1 14 1M11 40c5-1 10-1 14 1" strokeWidth={1.2} />
+        <path d="M44 30c4 2 8 2 12 0v11c0 6-5 9-6 10-1-1-6-4-6-10Z" fill={hue} />
+        <path d="m46.5 40 2.5 2.5 4.5-5" stroke={PAPER} strokeWidth={2} />
+        <path d="M34 26h7l4 4-4 4h-7Z" fill={glow} />
+        <circle cx="37" cy="30" r="1.2" fill={INK} />
+        <path d="M3 54h58" />
       </svg>
     );
     case 'access': return (

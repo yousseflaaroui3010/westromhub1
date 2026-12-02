@@ -64,9 +64,9 @@ export function Empty({ children, onReset }: { children: ReactNode; onReset?: ()
 
 /* ---------------- A list grouped by month ---------------- */
 
-interface Item { id: string; date: string; title: string; body?: string; kind: string; home?: string | null; right?: ReactNode; tone?: 'open' | 'done' | 'new'; href?: string }
+export interface Item { id: string; date: string; title: string; body?: string; kind: string; home?: string | null; right?: ReactNode; tone?: 'open' | 'done' | 'new'; href?: string }
 
-function MonthList({ items, upcoming = false }: { items: Item[]; upcoming?: boolean }) {
+export function MonthList({ items, upcoming = false }: { items: Item[]; upcoming?: boolean }) {
   const groups = useMemo(() => {
     const m = new Map<string, Item[]>();
     for (const it of items) { const k = it.date.slice(0, 7); m.set(k, [...(m.get(k) ?? []), it]); }
