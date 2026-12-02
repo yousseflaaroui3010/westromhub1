@@ -7,6 +7,7 @@ const TOOLS: { name: string; to: string; external: boolean }[] = [
   { name: 'Insurance', to: '/insurance', external: false },
   { name: 'Rental analysis', to: '/analysis', external: true },
   { name: 'Guarantees', to: '/guarantees', external: true },
+  { name: 'Owner portfolio (sign in)', to: '/portfolio', external: false },
 ];
 
 const AFFILIATIONS: { name: string; href: string }[] = [

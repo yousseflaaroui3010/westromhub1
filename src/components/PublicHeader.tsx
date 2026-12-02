@@ -1,5 +1,6 @@
-import { Mail, Check, Menu, X, ArrowRight } from 'lucide-react';
+import { Mail, Check, Menu, X, ArrowRight, LogIn } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { ViewState } from '../App';
 
 interface PublicHeaderProps {
@@ -11,15 +12,18 @@ interface PublicHeaderProps {
 const EMAIL = 'info@westromgroup.com';
 
 // SPA routes (client-side) and static nginx pages (real navigation) share one
-// visual treatment so the nav reads as a single list.
+// visual treatment so the nav reads as a single list. 'route' is an SPA page
+// outside the hub's views (the owner portfolio, which asks owners to sign in).
 type NavItem =
   | { name: string; kind: 'view'; id: ViewState }
+  | { name: string; kind: 'route'; to: string }
   | { name: string; kind: 'page'; href: string };
 
 const NAV: NavItem[] = [
   { name: 'Property Taxes', kind: 'view', id: 'taxes' },
   { name: 'Insurance', kind: 'view', id: 'insurance' },
   { name: 'Guarantees', kind: 'page', href: '/guarantees' },
+  { name: 'Owner Portfolio', kind: 'route', to: '/portfolio' },
 ];
 
 export function PublicHeader({ onNavigateHome, currentView, onNavigate }: PublicHeaderProps) {
@@ -92,6 +96,13 @@ export function PublicHeader({ onNavigateHome, currentView, onNavigate }: Public
                 </button>
               );
             }
+            if (item.kind === 'route') {
+              return (
+                <Link key={item.name} to={item.to} className={`${linkBase} gap-1.5 text-on-surface-variant hover:bg-slate-100 hover:text-ink`}>
+                  <LogIn className="h-4 w-4" aria-hidden="true" /> {item.name}
+                </Link>
+              );
+            }
             return (
               <a key={item.name} href={item.href} className={`${linkBase} text-on-surface-variant hover:bg-slate-100 hover:text-ink`}>
                 {item.name}
@@ -145,6 +156,15 @@ export function PublicHeader({ onNavigateHome, currentView, onNavigate }: Public
                 >
                   {item.name}
                 </button>
+              ) : item.kind === 'route' ? (
+                <Link
+                  key={item.name}
+                  to={item.to}
+                  onClick={() => setMenuOpen(false)}
+                  className="flex min-h-12 w-full items-center gap-2 rounded-xl px-4 text-base font-semibold text-ink hover:bg-slate-100"
+                >
+                  <LogIn className="h-5 w-5" aria-hidden="true" /> {item.name}
+                </Link>
               ) : (
                 <a
                   key={item.name}

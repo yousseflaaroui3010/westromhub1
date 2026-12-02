@@ -12,6 +12,7 @@ import { bookFor } from './book';
 import { EstateMap, type HubFacts } from './EstateMap';
 import { HomesArea, NewsArea, AheadArea, PapersArea, RepairsArea } from './areas';
 import { MoneyArea } from './MoneyArea';
+import { ResourcesArea } from './ResourcesArea';
 import { StationArt, buildStations, type Station, type StationKey } from './stations';
 
 const SEEN_KEY = (pid: string) => `wg-map-seen:${pid}`;
@@ -223,6 +224,7 @@ export function Experience({ portfolio, perms, firstName, people, access, drawer
             {st.key === 'news' && <NewsArea portfolio={portfolio} />}
             {st.key === 'ahead' && <AheadArea portfolio={portfolio} />}
             {st.key === 'papers' && <PapersArea portfolio={portfolio} />}
+            {st.key === 'resources' && <ResourcesArea portfolio={portfolio} />}
             {st.key === 'access' && <div className="mx-embed">{access}</div>}
           </AreaShell>
           {home && (drawer ? drawer(home, () => setHome(null)) : <HomeDrawer home={home} portfolio={portfolio} perms={perms} onClose={() => setHome(null)} />)}
