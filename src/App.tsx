@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotFoundView } from './components/NotFoundView';
 
 import { lazyPage } from './lib/lazyPage';
+import { canonicalOf, pageFor } from './seo/pages';
 
 const TaxView = lazyPage(() => import('./components/TaxView').then(m => ({ default: m.TaxView })));
 const InsuranceView = lazyPage(() => import('./components/InsuranceView').then(m => ({ default: m.InsuranceView })));
@@ -34,25 +35,17 @@ export default function App() {
 
   useEffect(() => {
     if (isPortfolio) return; // that page sets its own title
-    let title = 'Westrom Owner Advisory Hub';
-    let description = 'Self-service resources to help Texas rental property owners optimize property taxes and insurance.';
-    
-    if (location.pathname === '/') {
-      title = 'Westrom Owner Advisory Hub | Property Tax & Insurance Tools';
-      description = 'Self-service resources to help Texas rental property owners optimize property taxes and insurance.';
-    } else if (location.pathname === '/taxes') {
-      title = 'Property Tax Hub | Westrom Owner Advisory Hub';
-      description = 'Analyze your property tax notice to determine if you should protest your Texas property taxes.';
-    } else if (location.pathname === '/insurance') {
-      title = 'Insurance Hub | Westrom Owner Advisory Hub';
-      description = 'Review your property insurance coverage and instantly connect with specialized brokers for better rates.';
-    }
-
-    document.title = title;
-    
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) {
-      metaDesc.setAttribute('content', description);
+    // The same titles, descriptions and canonicals the build writes into each
+    // page's HTML (src/seo/pages.ts), kept in step as the visitor moves around.
+    const page = pageFor(location.pathname);
+    document.title = page.title;
+    const set = (selector: string, attr: string, value: string) => document.querySelector(selector)?.setAttribute(attr, value);
+    set('meta[name="description"]', 'content', page.description);
+    set('meta[property="og:title"]', 'content', page.title);
+    set('meta[property="og:description"]', 'content', page.description);
+    if (!page.noindex) {
+      set('link[rel="canonical"]', 'href', canonicalOf(page));
+      set('meta[property="og:url"]', 'content', canonicalOf(page));
     }
   }, [location.pathname, isPortfolio]);
 

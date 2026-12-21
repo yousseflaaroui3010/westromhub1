@@ -8,7 +8,7 @@ import { useDocumentUpload } from '../hooks/useDocumentUpload';
 import { ProtestGuide } from './ProtestGuide';
 import { useScrollIntoViewOnFocus } from '../hooks/useScrollIntoViewOnFocus';
 import { useScrollToResult } from '../hooks/useScrollToResult';
-import { getDeviceCapabilities } from '../hooks/useDeviceCapabilities';
+import { useDeviceCapabilities } from '../hooks/useDeviceCapabilities';
 
 function RecommendationSkeleton() {
   return (
@@ -264,7 +264,7 @@ export function TaxAnalysis({ aside }: { aside?: ReactNode } = {}) {
 
   const formRef = useScrollIntoViewOnFocus<HTMLFormElement>();
   const resultRef = useScrollToResult<HTMLDivElement>(taxResult);
-  const { isTouch, isIOS } = getDeviceCapabilities();
+  const { isTouch, isIOS } = useDeviceCapabilities();
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;

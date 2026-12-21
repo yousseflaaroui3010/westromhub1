@@ -5,7 +5,7 @@ import { runInsuranceRuleEngine, type InsuranceAnalysisResult, type InsuranceDat
 import { ApiError, extractInsuranceData, generateInsuranceRecommendation } from '../lib/api';
 import { useDocumentUpload } from '../hooks/useDocumentUpload';
 import { useScrollToResult } from '../hooks/useScrollToResult';
-import { getDeviceCapabilities } from '../hooks/useDeviceCapabilities';
+import { useDeviceCapabilities } from '../hooks/useDeviceCapabilities';
 
 function RecommendationSkeleton() {
   return (
@@ -81,7 +81,7 @@ export function InsuranceAnalysis({ aside }: { aside?: ReactNode } = {}) {
     useDocumentUpload({ isAnalyzing, onFileProcessed, onError: setError });
 
   const resultRef = useScrollToResult<HTMLDivElement>(insResult);
-  const { isTouch, isIOS } = getDeviceCapabilities();
+  const { isTouch, isIOS } = useDeviceCapabilities();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
