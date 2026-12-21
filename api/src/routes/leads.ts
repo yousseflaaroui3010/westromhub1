@@ -72,6 +72,8 @@ const LeadSchema = z.object({
   name: z.string().max(120).optional(),
   email: z.string().max(254).optional(),
   phone: z.string().max(40).optional(),
+  // owner | tenant | vendor | other (free-guide section, 2026-12-21).
+  lead_type: z.string().max(20).nullable().optional(),
   zip: z.string().regex(/^\d{5}$/),
   sqft: z.union([z.number(), z.string()]).transform((v) => Number(v)).pipe(z.number().int().min(300).max(10_000)),
   bedrooms: z.enum(['2', '3', '4', '5+']).nullable().optional(),
@@ -88,6 +90,29 @@ const LeadSchema = z.object({
 }).passthrough();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const LEAD_TYPES = ['owner', 'tenant', 'vendor', 'other'];
+
+/**
+ * The free-guide contact (Jon, 2026-12-21), validated as widget/src/validate.js
+ * and WF-1 do. Each value must be valid when present; absent is allowed (an
+ * embed cached from before sends only the email). Null: something is malformed.
+ */
+export function guideContact(lead: { name?: string; phone?: string; lead_type?: string | null }): { name: string; phone: string; lead_type: string | null } | null {
+  const name = (lead.name ?? '').trim().replace(/\s+/g, ' ');
+  if (name && (name.length < 2 || name.length > 120 || !/\p{L}/u.test(name) || /[@<>]|https?:|www\./i.test(name))) return null;
+  const raw = (lead.phone ?? '').trim();
+  let phone = '';
+  if (raw) {
+    const d = raw.replace(/\D/g, '');
+    if (raw.startsWith('+')) phone = raw.startsWith('+1') && d.length === 11 ? `+${d}` : '';
+    else if (d.length === 10) phone = `+1${d}`;
+    else if (d.length === 11 && d[0] === '1') phone = `+${d}`;
+    if (!phone) return null;
+  }
+  const t = (lead.lead_type ?? '').trim().toLowerCase();
+  if (t && !LEAD_TYPES.includes(t)) return null;
+  return { name, phone, lead_type: t || null };
+}
 
 function originAllowed(c: Context, allowed: string[]): boolean {
   const origin = c.req.header('origin');
@@ -196,6 +221,8 @@ export function leadRoutes(opts: {
       const ebook = lead.ebook_opt_in === true;
       const email = (lead.email ?? '').trim();
       if (ebook && !EMAIL_RE.test(email)) return reject('email');
+      const contact = ebook ? guideContact(lead) : { name: '', phone: '', lead_type: null };
+      if (!contact) return reject('contact');
 
       if (turnstile) {
         if (!lead.turnstile) return reject('turnstile-missing');
@@ -240,9 +267,10 @@ export function leadRoutes(opts: {
       // Forward ONLY known fields. Contact fields travel only with consent.
       const forward = {
         submission_id: lead.submission_id,
-        name: '',
+        name: contact.name,
         email: ebook ? email : '',
-        phone: '',
+        phone: contact.phone,
+        lead_type: contact.lead_type,
         zip: lead.zip,
         sqft: lead.sqft,
         bedrooms: lead.bedrooms ?? null,

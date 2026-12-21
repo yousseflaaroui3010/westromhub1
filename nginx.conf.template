@@ -145,13 +145,44 @@ server {
         try_files $uri =404;
     }
 
+    # The owner portfolio pages are client-side only (signed-in, or a demo):
+    # the app shell, never indexed.
+    location ^~ /portfolio {
+        expires -1;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        # add_header here drops the server-level headers: repeat them all.
+        add_header Strict-Transport-Security "max-age=15552000" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+        add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.loom.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com https://challenges.cloudflare.com; worker-src blob: 'self'; frame-src https://www.loom.com https://challenges.cloudflare.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+        try_files /app.html =404;
+    }
+
+    # A trailing slash on a page goes to the page itself.
+    location ~ ^/(taxes|insurance|privacy|analysis|guarantees)/$ {
+        return 301 /$1;
+    }
+
+    # Public pages are pre-rendered at build (scripts/prerender.mjs): /taxes is
+    # taxes.html, and so on. An address that is not a page gets a real 404 with
+    # the pre-rendered "Page not found" (it used to answer 200 with the home
+    # shell, a soft 404 to Google).
     location / {
         index index.html;
         # Always revalidate the page shell, so a browser never keeps an old
         # index.html that points at page files a new release removed.
         # (expires, unlike add_header, keeps the server-level headers.)
         expires -1;
-        try_files $uri $uri/ /index.html;
+        try_files $uri $uri/ $uri.html =404;
+    }
+
+    error_page 404 /404.html;
+    location = /404.html {
+        internal;
+        expires -1;
     }
 
     # --- API ------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 
 // Plain-language notice describing what this site actually does with data.
 // Every statement here was written from the code paths in this repository and
@@ -17,10 +17,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function PrivacyView() {
-  useEffect(() => {
-    document.title = 'Privacy Notice | Westrom Owner Advisory Hub';
-  }, []);
-
   return (
     <div className="container-page flex-grow py-12 md:py-16">
       <article className="card mx-auto max-w-3xl p-6 md:p-12">
@@ -96,8 +92,8 @@ export function PrivacyView() {
             deleted, or to stop receiving emails from us, contact us at{' '}
             <a className="text-link" href="mailto:info@westromgroup.com">info@westromgroup.com</a> or
             through{' '}
-            <a className="text-link" href="https://westromgroup.com/contact-us/" rel="noopener noreferrer">
-              westromgroup.com/contact-us
+            <a className="text-link" href="https://westromgroup.com/contact/" rel="noopener noreferrer">
+              westromgroup.com/contact
             </a>.
           </p>
         </Section>

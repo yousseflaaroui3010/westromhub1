@@ -2,32 +2,22 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://wgcassetguide.com/</loc>
-    <lastmod>2026-04-17</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>1.0</priority>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://wgcassetguide.com/taxes</loc>
-    <lastmod>2026-04-17</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://wgcassetguide.com/insurance</loc>
-    <lastmod>2026-04-17</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://wgcassetguide.com/analysis</loc>
-    <lastmod>2026-07-20</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
-    <loc>https://wgcassetguide.com/guarantees</loc>
-    <lastmod>2026-07-24</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <loc>https://wgcassetguide.com/privacy</loc>
+    <lastmod>2026-12-21</lastmod>
   </url>
 </urlset>
