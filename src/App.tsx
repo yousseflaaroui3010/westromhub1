@@ -1,5 +1,5 @@
 import { useEffect, Suspense } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import { PublicHeader } from './components/PublicHeader';
 import { PublicFooter } from './components/PublicFooter';
 import { HomeView } from './components/HomeView';
@@ -19,17 +19,10 @@ const RealPortfolio = lazyPage(() => import('./portfolio/RealPortfolio'));
 export type ViewState = 'home' | 'taxes' | 'insurance';
 
 export default function App() {
-  const navigate = useNavigate();
   const location = useLocation();
 
   const currentView = location.pathname === '/taxes' ? 'taxes' :
                       location.pathname === '/insurance' ? 'insurance' : 'home';
-
-  const onNavigate = (view: ViewState) => {
-    if (view === 'home') navigate('/');
-    else if (view === 'taxes') navigate('/taxes');
-    else if (view === 'insurance') navigate('/insurance');
-  };
 
   const isPortfolio = location.pathname.startsWith('/portfolio-preview') || /^\/portfolio(\/|$)/.test(location.pathname);
 
@@ -68,11 +61,7 @@ export default function App() {
         Skip to main content
       </a>
 
-      <PublicHeader
-        onNavigateHome={() => navigate('/')}
-        currentView={currentView}
-        onNavigate={onNavigate}
-      />
+      <PublicHeader currentView={currentView} />
 
       <main id="main-content" role="main" tabIndex={-1} className="flex-grow flex flex-col">
         <ErrorBoundary resetKey={location.pathname}>
@@ -86,7 +75,7 @@ export default function App() {
             </div>
           }>
             <Routes>
-              <Route path="/" element={<HomeView onNavigate={onNavigate} />} />
+              <Route path="/" element={<HomeView />} />
               <Route path="/taxes" element={<TaxView />} />
               <Route path="/insurance" element={<InsuranceView />} />
               <Route path="/privacy" element={<PrivacyView />} />

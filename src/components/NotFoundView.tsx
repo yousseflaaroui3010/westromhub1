@@ -1,10 +1,8 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Home } from 'lucide-react';
 
 export function NotFoundView() {
-  const navigate = useNavigate();
-
   useEffect(() => {
     document.title = "Page Not Found | Westrom Owner Advisory Hub";
   }, []);
@@ -17,10 +15,10 @@ export function NotFoundView() {
         <p className="lead mt-4">
           We couldn&apos;t find the page you&apos;re looking for. It may have moved or no longer exists.
         </p>
-        <button type="button" onClick={() => navigate('/')} className="btn-primary mt-8">
+        <Link to="/" className="btn-primary mt-8">
           <Home className="h-5 w-5" aria-hidden="true" />
           Back to home
-        </button>
+        </Link>
       </div>
     </div>
   );

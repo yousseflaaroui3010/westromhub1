@@ -38,10 +38,10 @@ export function PublicFooter() {
                 rather than being recolored. */}
             <div className="inline-flex rounded-xl bg-white px-4 py-3">
               <img
-                src="/westrom-logo.webp"
+                src="/westrom-logo-512.webp"
                 alt="Westrom Group, Real Estate & Property Management"
-                width={2048}
-                height={1186}
+                width={512}
+                height={296}
                 loading="lazy"
                 className="h-[4.5rem] w-auto"
               />
