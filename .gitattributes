@@ -7,3 +7,16 @@
 *.md text eol=lf
 *.xml text eol=lf
 *.txt text eol=lf
+
+# Binary files: never convert line endings or text-encode them. logo.png and
+# client-logo.png were once saved as text, which replaced bytes with U+FFFD and
+# broke the share image and the logo in the site's structured data.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary

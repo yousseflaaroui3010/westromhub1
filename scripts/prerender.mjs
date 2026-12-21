@@ -34,8 +34,8 @@ function setHead(html, page) {
   swap(/<meta name="description" content="[^"]*"\s*\/?>/, `<meta name="description" content="${escapeAttr(page.description)}" />`, 'description');
   swap(/<meta property="og:title" content="[^"]*"\s*\/?>/, `<meta property="og:title" content="${escapeAttr(page.title)}" />`, 'og:title');
   swap(/<meta property="og:description" content="[^"]*"\s*\/?>/, `<meta property="og:description" content="${escapeAttr(page.description)}" />`, 'og:description');
-  swap(/<meta property="twitter:title" content="[^"]*"\s*\/?>/, `<meta property="twitter:title" content="${escapeAttr(page.title)}" />`, 'twitter:title');
-  swap(/<meta property="twitter:description" content="[^"]*"\s*\/?>/, `<meta property="twitter:description" content="${escapeAttr(page.description)}" />`, 'twitter:description');
+  swap(/<meta name="twitter:title" content="[^"]*"\s*\/?>/, `<meta name="twitter:title" content="${escapeAttr(page.title)}" />`, 'twitter:title');
+  swap(/<meta name="twitter:description" content="[^"]*"\s*\/?>/, `<meta name="twitter:description" content="${escapeAttr(page.description)}" />`, 'twitter:description');
   if (page.noindex) {
     swap(/<meta name="robots" content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, follow">', 'robots');
     swap(/\s*<link rel="canonical" href="[^"]*"\s*\/?>/, '', 'canonical');
