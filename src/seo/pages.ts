@@ -22,16 +22,16 @@ export const PAGES: PageMeta[] = [
   {
     path: '/',
     file: 'index.html',
-    title: 'Westrom Owner Advisory Hub | Property Tax, Insurance and Rent Tools for Texas Owners',
+    title: 'Property Tax, Insurance and Rent Tools for Texas Owners | Westrom',
     description:
-      'Free tools from Westrom Group for Texas rental property owners: check your property tax notice before protesting, review your insurance, and get an instant rent estimate.',
+      'Free tools from Westrom Group for Texas rental owners: check your property tax notice, review your insurance and get an instant rent estimate.',
   },
   {
     path: '/taxes',
     file: 'taxes.html',
     title: 'Should You Protest Your Texas Property Taxes? | Westrom Owner Advisory Hub',
     description:
-      'Upload your appraisal notice and see if a property tax protest is worth it, with your county deadline and the comparable values that support it. Free for Texas rental owners.',
+      'Upload your appraisal notice and see if a Texas property tax protest is worth it, with your county deadline and comparable values. Free for rental owners.',
   },
   {
     path: '/insurance',
