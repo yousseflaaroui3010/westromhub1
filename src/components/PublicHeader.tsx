@@ -4,9 +4,7 @@ import { Link } from 'react-router-dom';
 import { ViewState } from '../App';
 
 interface PublicHeaderProps {
-  onNavigateHome?: () => void;
   currentView?: ViewState;
-  onNavigate?: (view: ViewState) => void;
 }
 
 const EMAIL = 'info@westromgroup.com';
@@ -26,7 +24,7 @@ const NAV: NavItem[] = [
   { name: 'Owner Portfolio', kind: 'route', to: '/portfolio' },
 ];
 
-export function PublicHeader({ onNavigateHome, currentView, onNavigate }: PublicHeaderProps) {
+export function PublicHeader({ currentView }: PublicHeaderProps) {
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -49,42 +47,33 @@ export function PublicHeader({ onNavigateHome, currentView, onNavigate }: Public
     return () => document.removeEventListener('keydown', onKey);
   }, [menuOpen]);
 
-  const go = (id: ViewState) => {
-    onNavigate?.(id);
-    setMenuOpen(false);
-  };
-
   const linkBase =
     'relative inline-flex h-10 items-center rounded-lg px-3 text-[15px] font-semibold transition-colors';
 
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
       <div className="container-page flex h-16 items-center justify-between gap-4 md:h-[4.5rem]">
-        <button
-          type="button"
-          aria-label="Westrom Group, go to homepage"
-          onClick={onNavigateHome}
-          className="flex shrink-0 items-center rounded-lg"
-        >
+        {/* A real link (not a button) so crawlers follow it; the logo's alt
+            text is its anchor text. */}
+        <Link to="/" className="flex shrink-0 items-center rounded-lg">
           <img
-            src="/westrom-logo.webp"
-            alt=""
-            width={2048}
-            height={1186}
+            src="/westrom-logo-512.webp"
+            alt="Westrom Group"
+            width={512}
+            height={296}
             fetchPriority="high"
             className="h-10 w-auto md:h-12"
           />
-        </button>
+        </Link>
 
         <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
           {NAV.map((item) => {
             if (item.kind === 'view') {
               const active = currentView === item.id;
               return (
-                <button
+                <Link
                   key={item.name}
-                  type="button"
-                  onClick={() => go(item.id)}
+                  to={`/${item.id}`}
                   aria-current={active ? 'page' : undefined}
                   className={`${linkBase} ${
                     active
@@ -93,7 +82,7 @@ export function PublicHeader({ onNavigateHome, currentView, onNavigate }: Public
                   }`}
                 >
                   {item.name}
-                </button>
+                </Link>
               );
             }
             if (item.kind === 'route') {
@@ -145,17 +134,17 @@ export function PublicHeader({ onNavigateHome, currentView, onNavigate }: Public
           <div className="container-page flex flex-col gap-1 py-3">
             {NAV.map((item) =>
               item.kind === 'view' ? (
-                <button
+                <Link
                   key={item.name}
-                  type="button"
-                  onClick={() => go(item.id)}
+                  to={`/${item.id}`}
+                  onClick={() => setMenuOpen(false)}
                   aria-current={currentView === item.id ? 'page' : undefined}
                   className={`flex min-h-12 w-full items-center rounded-xl px-4 text-left text-base font-semibold ${
                     currentView === item.id ? 'bg-primary-soft text-primary' : 'text-ink hover:bg-slate-100'
                   }`}
                 >
                   {item.name}
-                </button>
+                </Link>
               ) : item.kind === 'route' ? (
                 <Link
                   key={item.name}

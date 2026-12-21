@@ -1,9 +1,6 @@
 import { Calculator, ShieldCheck, ArrowRight, KeyRound, Upload, ScanSearch, ClipboardCheck, BadgeCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
-
-interface HomeViewProps {
-  onNavigate: (view: 'taxes' | 'insurance') => void;
-}
+import { Link } from 'react-router-dom';
 
 const GUARANTEES = [
   '12-Month Placement',
@@ -38,7 +35,8 @@ function PathCard(props: {
   body: string;
   cta: string;
   accent?: boolean;
-  onClick?: () => void;
+  /** An app route (client-side) or a static nginx page (full navigation). */
+  to?: string;
   href?: string;
 }) {
   const inner = (
@@ -65,11 +63,11 @@ function PathCard(props: {
   return props.href ? (
     <a href={props.href} className={cls}>{inner}</a>
   ) : (
-    <button type="button" onClick={props.onClick} className={cls}>{inner}</button>
+    <Link to={props.to ?? '/'} className={cls}>{inner}</Link>
   );
 }
 
-export function HomeView({ onNavigate }: HomeViewProps) {
+export function HomeView() {
   return (
     <div className="flex-grow">
       {/* Hero */}
@@ -92,12 +90,12 @@ export function HomeView({ onNavigate }: HomeViewProps) {
               insurance, and see what your property could rent for.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <button type="button" onClick={() => onNavigate('taxes')} className="btn-on-dark">
+              <Link to="/taxes" className="btn-on-dark">
                 Check my property taxes <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button type="button" onClick={() => onNavigate('insurance')} className="btn-ghost-dark">
+              </Link>
+              <Link to="/insurance" className="btn-ghost-dark">
                 Review my insurance
-              </button>
+              </Link>
             </div>
           </div>
 
@@ -111,13 +109,12 @@ export function HomeView({ onNavigate }: HomeViewProps) {
               If your notice jumped by more than 20% from last year, you may be owed an automatic reduction. Our tax
               tool checks this for you.
             </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('taxes')}
+            <Link
+              to="/taxes"
               className="mt-6 inline-flex items-center gap-2 font-semibold text-white underline decoration-white/30 underline-offset-4 hover:decoration-white"
             >
               Check my notice <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+            </Link>
           </aside>
         </div>
       </section>
@@ -134,14 +131,14 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             title="Property taxes"
             body="Review your appraisal notice, see if you qualify for an automatic reduction, and learn how to protest."
             cta="Open the tax hub"
-            onClick={() => onNavigate('taxes')}
+            to="/taxes"
           />
           <PathCard
             icon={<ShieldCheck className="h-6 w-6" aria-hidden="true" />}
             title="Insurance"
             body="Upload your declarations page to find dangerous coverage gaps and ways to lower your premium before renewal."
             cta="Open the insurance hub"
-            onClick={() => onNavigate('insurance')}
+            to="/insurance"
           />
           {/* /analysis is a static nginx page, not a react-router route. */}
           <PathCard
