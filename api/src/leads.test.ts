@@ -107,11 +107,29 @@ describe('POST /api/leads/lead', () => {
     ['bad zip', { zip: '7610' }],
     ['sqft out of range', { sqft: 50 }],
     ['ebook without a valid email', { ebook_opt_in: true, email: 'nope' }],
+    ['a link for a name', { ebook_opt_in: true, email: 'a@b.co', name: 'https://spam.example' }],
+    ['a non-US phone', { ebook_opt_in: true, email: 'a@b.co', phone: '+44 20 7946 0958' }],
+    ['an unknown lead type', { ebook_opt_in: true, email: 'a@b.co', lead_type: 'agent' }],
   ])('silently drops a submission with %s (success-shaped, not forwarded)', async (_label, over) => {
     const res = await submit(build(), lead(over));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(calls).toHaveLength(0);
+  });
+
+  it('forwards the free-guide contact: name, phone (normalised) and who they are (2026-12-21)', async () => {
+    const res = await submit(build(), lead({ ebook_opt_in: true, email: 'owner@example.com', name: '  Jon  Westrom ', phone: '(817) 706-0688', lead_type: 'Owner',
+      consent: { explicit: true, text_version: 'v4-email-or-call-2026-12-21', ts: '2026-12-21T12:00:00Z' } }));
+    expect(res.status).toBe(200);
+    const sent = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>;
+    expect(sent).toMatchObject({ name: 'Jon Westrom', email: 'owner@example.com', phone: '+18177060688', lead_type: 'owner', ebook_opt_in: true });
+  });
+
+  it('never forwards contact fields without the free-guide box, and accepts an email-only embed cached from before', async () => {
+    await submit(build(), lead({ name: 'Jon Westrom', phone: '8177060688', lead_type: 'owner' }));
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toMatchObject({ name: '', email: '', phone: '', lead_type: null });
+    await submit(build(), lead({ ebook_opt_in: true, email: 'old@example.com' }));
+    expect(JSON.parse(String(calls.at(-1)!.init.body))).toMatchObject({ name: '', email: 'old@example.com', phone: '', lead_type: null });
   });
 
   it('silently drops a submission from a non-allowlisted or missing Origin', async () => {
