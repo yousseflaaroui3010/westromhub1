@@ -7,6 +7,7 @@ import { HomePicture, homeLine } from '../sections';
 import { FLOORS, StoryChapter, type FloorKey } from '../story';
 import { clock, daysFrom, fmtDate, fmtMonth, money } from '../ui';
 import { HomeFacts } from './HomeFacts';
+import { RepairPhotos, type ChoosePhotos } from './RepairPhotos';
 import { floorName, floorOf, storyFor } from './homeStory';
 
 /* ---------------- The filter bar every area shares ---------------- */
@@ -65,7 +66,7 @@ export function Empty({ children, onReset }: { children: ReactNode; onReset?: ()
 
 /* ---------------- A list grouped by month ---------------- */
 
-export interface Item { id: string; date: string; title: string; body?: string; kind: string; home?: string | null; right?: ReactNode; tone?: 'open' | 'done' | 'new'; href?: string }
+export interface Item { id: string; date: string; title: string; body?: string; kind: string; home?: string | null; right?: ReactNode; tone?: 'open' | 'done' | 'new'; href?: string; /** Under the row, outside its link. */ below?: ReactNode }
 
 /** `upcoming`: today's date, to count down to each item. */
 export function MonthList({ items, upcoming }: { items: Item[]; upcoming?: Date }) {
@@ -92,7 +93,7 @@ export function MonthList({ items, upcoming }: { items: Item[]; upcoming?: Date 
                   {it.right && <span className={`mx-row-right${it.tone ? ` is-${it.tone}` : ''}`}>{it.right}</span>}
                 </>
               );
-              return <li key={it.id}>{it.href ? <a className="mx-row" href={it.href} {...(it.href.startsWith('/api/') ? { target: '_blank', rel: 'noopener' } : {})}>{inner}</a> : <div className="mx-row">{inner}</div>}</li>;
+              return <li key={it.id}>{it.href ? <a className="mx-row" href={it.href} {...(it.href.startsWith('/api/') ? { target: '_blank', rel: 'noopener' } : {})}>{inner}</a> : <div className="mx-row">{inner}</div>}{it.below}</li>;
             })}
           </ul>
         </section>
@@ -196,12 +197,12 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
 
 /* ---------------- Repairs ---------------- */
 
-export function RepairsArea({ portfolio }: { portfolio: Portfolio }) {
+export function RepairsArea({ portfolio, choose }: { portfolio: Portfolio; choose?: ChoosePhotos }) {
   const f = useFilters();
   const rows: Item[] = useMemo(() => {
     const out: Item[] = [];
     for (const m of portfolio.care?.melds ?? []) out.push({
-      id: `m-${m.ref}`, date: m.opened ?? m.closed ?? '', title: m.title, home: m.home, kind: m.open ? 'open' : 'done', tone: m.open ? 'open' : 'done',
+      id: `m-${m.id ?? m.ref}`, below: m.photos?.length || (choose && m.id) ? <RepairPhotos meld={m} choose={choose} /> : undefined, date: m.opened ?? m.closed ?? '', title: m.title, home: m.home, kind: m.open ? 'open' : 'done', tone: m.open ? 'open' : 'done',
       body: [m.vendor, m.ref && `Request ${m.ref}`].filter(Boolean).join(' · ') || undefined,
       right: m.open ? (m.visit ? <>Visit {fmtDate(m.visit, { month: 'short', day: 'numeric' })}</> : 'In progress') : m.days == null ? 'Done' : m.days === 0 ? 'Fixed same day' : `Fixed in ${m.days} ${m.days === 1 ? 'day' : 'days'}`,
     });
@@ -220,7 +221,7 @@ export function RepairsArea({ portfolio }: { portfolio: Portfolio }) {
       out.push({ id: `b-${i}`, date: r.date, title: r.refund ? `Refund: ${r.description ?? 'bill'}` : r.description ?? 'Bill', home: r.home, kind: 'bill', href: r.href, right: <>{r.refund && '+'}{money(r.amountCents, { cents: r.amountCents % 100 !== 0 })}{r.href && <> <FileText size={15} aria-hidden="true" /></>}</>, body: r.refund ? 'Given back to you' : r.href ? 'Bill paid. Open to see it' : 'Bill paid' });
     });
     return out.filter((r) => r.date).sort((a, b) => b.date.localeCompare(a.date));
-  }, [portfolio]);
+  }, [portfolio, choose]);
   const homes = [...new Set(rows.map((r) => r.home).filter(Boolean) as string[])];
   const shown = rows.filter((r) => (f.chip === 'all' || r.kind === f.chip) && (!f.home || r.home === f.home) && matches(f.query, r.title, r.home, r.body));
   return (

@@ -6,6 +6,7 @@ import { permissions, tenantLabel, type Role } from './access';
 import { billLabel, lastPaid, monthFigures, totalFigures, type ExplainedMonth, type LedgerSummary } from './ledger';
 import { texasDay } from './meld';
 import type { PortfolioData, PortfolioHome } from './rentvine';
+import type { ShownPhoto } from './repairPhotos';
 
 type Style = 'ranch' | 'twostory' | 'cottage' | 'modern' | 'duplex';
 
@@ -102,8 +103,9 @@ export const WESTROM_CONTACT = { name: 'Westrom Group', title: 'Your property ma
 /** `added`: home id → when staff added its picture (a newer picture gets a new address, so browsers fetch it). */
 /** `street`: a street picture can be asked for any home (Street View is set up); a miss falls back to the drawing in the browser. */
 /** `ledger`: the portfolio's last 12 months from Rentvine's transactions (null until the first sweep). */
+/** `photos`: repair photos staff chose to show, by Property Meld request. */
 /** `explained`: the same 12 months with Propertyware's lines joined in (switchover.ts); the ledger's own when left out. */
-export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street: false | { none: Set<string> } = false, ledger: LedgerSummary | null = null, explained: ExplainedMonth[] = ledger?.explained ?? []) {
+export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street: false | { none: Set<string> } = false, ledger: LedgerSummary | null = null, explained: ExplainedMonth[] = ledger?.explained ?? [], photos: Map<string, ShownPhoto[]> = new Map()) {
   const perms = permissions(role);
   const photo = (homeId: string) => `/api/portal/portfolios/${encodeURIComponent(data.id)}/photo/${encodeURIComponent(homeId)}`;
 
@@ -162,7 +164,9 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
   // maintenance requests and how fast they were closed (PropertyMeld).
   const meldsSetUp = perms.has('feed:view') && data.homes.some((h) => h.melds !== undefined);
   const melds = !perms.has('homes:view') || !perms.has('feed:view') ? [] : data.homes.flatMap((h) => (h.melds ?? []).map((m) => ({
-    ...m, visit: m.visit && m.visit >= texasDay(now) ? m.visit : null, home: h.address, days: m.opened && m.closed ? Math.max(0, Math.round((Date.parse(m.closed) - Date.parse(m.opened)) / 86_400_000)) : null,
+    ...m, id: perms.has('portfolio:any') ? m.id : undefined,
+    photos: (m.id ? photos.get(m.id) ?? [] : []).map((x) => ({ ...x, href: `/api/portal/portfolios/${encodeURIComponent(data.id)}/repairs/shown/${x.id}` })),
+    visit: m.visit && m.visit >= texasDay(now) ? m.visit : null, home: h.address, days: m.opened && m.closed ? Math.max(0, Math.round((Date.parse(m.closed) - Date.parse(m.opened)) / 86_400_000)) : null,
   }))).sort((a, b) => (b.opened ?? '').localeCompare(a.opened ?? ''));
   const repairs = !money || !ledger ? [] : ledger.bills.map((b) => ({ date: b.date, home: b.home, description: billLabel(b.description), amountCents: b.amountCents, refund: b.refund,
     href: b.billId ? `/api/portal/portfolios/${encodeURIComponent(data.id)}/bills/${encodeURIComponent(b.billId)}/pdf` : undefined }));
@@ -186,7 +190,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
   for (const m of melds.slice(0, 12)) {
     if (m.closed) {
       const took = m.days == null ? '' : `: ${m.days === 0 ? 'the same day' : `${m.days} day${m.days === 1 ? '' : 's'}`}`;
-      feed.push({ date: m.closed, kind: 'repair', title: `Done: ${m.title}`, body: `${m.home}. Opened ${shortDay(m.opened)}, closed ${shortDay(m.closed)}${took}.` });
+      feed.push({ date: m.closed, kind: 'repair', title: `Done: ${m.title}`, body: `${m.home}. Opened ${shortDay(m.opened)}, closed ${shortDay(m.closed)}${took}.${m.photos.length ? ' See the photos under Repairs.' : ''}` });
     } else if (m.open && m.opened) {
       feed.push({ date: m.opened, kind: 'repair', title: `In progress: ${m.title}`, body: `${m.home}. Opened ${shortDay(m.opened)}; we are on it.` });
     }

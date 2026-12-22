@@ -71,6 +71,18 @@ CREATE TABLE IF NOT EXISTS portal_photo (
   uploaded_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (portfolio_id, home_id)
 );
+-- A repair's photo staff chose to show the owner: a clean, smaller copy (portal/repairPhotos.ts). Taking it back deletes it.
+CREATE TABLE IF NOT EXISTS portal_repair_photo (
+  id             uuid PRIMARY KEY,
+  portfolio_id   text NOT NULL,
+  meld_id        text NOT NULL,
+  file_id        text NOT NULL,
+  stage          text CHECK (stage IN ('before', 'after')),
+  bytes          bytea NOT NULL,
+  approved_by    bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  approved_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (portfolio_id, meld_id, file_id)
+);
 -- Homes Google Street View has no picture of (asked again after 30 days). The
 -- pictures themselves are never kept: Google's terms do not allow a copy, so
 -- the ones stored until December 2026 are deleted here.

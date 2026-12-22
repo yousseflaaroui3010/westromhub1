@@ -40,8 +40,8 @@ describe('PropertyMeld reader', () => {
     const read = propertyMeld(async () => CREDS, pm.impl, () => Date.parse('2026-11-15T12:00:00Z'));
     const melds = await read({ address: '412 Larkspur Bend', city: 'Haslet', zip: '76052' });
     expect(melds).toEqual([
-      { ref: 'M-3', title: 'Leak under sink', status: 'PENDING_VENDOR', priority: null, opened: '2026-11-10', closed: null, open: true, vendor: null, visit: null },
-      { ref: 'M-2', title: 'AC not cooling', status: 'COMPLETE', priority: null, opened: '2026-07-01', closed: '2026-07-03', open: false, vendor: null, visit: null },
+      { id: null, ref: 'M-3', title: 'Leak under sink', status: 'PENDING_VENDOR', priority: null, opened: '2026-11-10', closed: null, open: true, vendor: null, visit: null },
+      { id: null, ref: 'M-2', title: 'AC not cooling', status: 'COMPLETE', priority: null, opened: '2026-07-01', closed: '2026-07-03', open: false, vendor: null, visit: null },
     ]);
     const data = pm.calls.filter((c) => !c.url.endsWith('oauth/token/'));
     expect(data.every((c) => c.headers.Authorization === 'Bearer tok' && c.headers['X-Multitenant-Id'] === '77')).toBe(true);
