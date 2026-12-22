@@ -8,8 +8,9 @@ import { totals, type BookMonth } from './book';
 import { inProtestSeason } from '../../lib/resources';
 
 export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'resources' | 'access'
+  | 'team'
   // A lead's map (lead/LeadExperience.tsx).
-  | 'rent' | 'keep' | 'team' | 'ask' | 'start';
+  | 'rent' | 'keep' | 'ask' | 'start';
 
 export interface Station {
   key: StationKey;
@@ -30,7 +31,7 @@ export interface Station {
 export const HUES: Record<StationKey, string> = {
   homes: '#3f6187', story: '#c38b2c', money: '#2f7a55', repairs: '#b4532f',
   news: '#a8170f', ahead: '#6a4c7a', papers: '#1d3557', resources: '#5f7431', access: '#2f6f6a',
-  rent: '#b4532f', keep: '#2f7a55', team: '#6a4c7a', ask: '#2f6f6a', start: '#c38b2c',
+  rent: '#b4532f', keep: '#2f7a55', team: '#8a3f5c', ask: '#2f6f6a', start: '#c38b2c',
 };
 
 export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number | null): Station[] {
@@ -73,6 +74,7 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
     },
     { key: 'ahead', perm: 'alerts:view', show: p.keyDates.length > 0, name: 'Coming up', hue: HUES.ahead, status: next ? `Next: ${fmtDate(next.date, { month: 'short', day: 'numeric' })}` : 'Nothing soon', news: 0, newsKey: '' },
     { key: 'papers', perm: 'documents:view', show: p.documents.length + papers > 0, name: 'Papers', hue: HUES.papers, status: `${p.documents.length + papers} files`, news: 0, newsKey: '' },
+    { key: 'team', perm: '*', show: true, name: 'Who to ask', status: 'Write to a person', news: 0, newsKey: '', hue: HUES.team },
     {
       key: 'resources', perm: '*', show: true, name: 'Resources', hue: HUES.resources,
       status: season ? 'Protest by May 15' : 'Taxes & insurance',

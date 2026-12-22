@@ -8,6 +8,7 @@ import { BlobReveal, HouseArt, HouseBlueprint } from './HouseArt';
 import { Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, Updates } from './sections';
 import { Reveal, fmtDate } from './ui';
 import { Experience } from './map/Experience';
+import type { AskApi, Sent, TeamAnswer } from './map/TeamArea';
 import './map/map.css';
 
 // The real owner portfolio page: signed in, data from Rentvine through our
@@ -277,6 +278,12 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
   useEffect(() => { if (p) document.title = `${p.name} · Westrom Group`; }, [p]);
   const perms = useMemo(() => new Set(answer?.permissions ?? []), [answer]);
   const staff = !!me.user?.staff;
+  const changeTeam = staff && !preview;
+  const ask = useMemo<AskApi>(() => ({
+    load: async () => { const r = await call<TeamAnswer>(`/portfolios/${id}/team`); return r.ok ? r.data : { error: r.error }; },
+    send: async (topic, home, text) => { const r = await call<Sent>(`/portfolios/${id}/ask`, { topic, home: home ?? undefined, text }); return r.ok ? r.data : { error: r.error }; },
+    save: changeTeam ? async (p) => { const r = await call('/team', p); return r.ok ? null : r.error; } : undefined,
+  }), [id, changeTeam]);
   const firstName = me.user!.name.split(' ')[0];
 
   const menu: MenuItem[] = [];
@@ -337,6 +344,7 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
         <Experience
           key={`${id}:${answer.preview ?? ''}`}
           portfolio={p} perms={perms} firstName={answer.preview ? (ownerFirst || p.shortName) : firstName} people={null}
+          ask={ask}
           access={<RealAccess portfolio={p} role={role} perms={perms} />}
           drawer={(home, close) => drawer(home, close)}
         />

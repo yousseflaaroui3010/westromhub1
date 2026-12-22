@@ -12,6 +12,7 @@ import { MapShell } from './MapShell';
 import { HomesArea, NewsArea, AheadArea, PapersArea, RepairsArea } from './areas';
 import { MoneyArea } from './MoneyArea';
 import { ResourcesArea } from './ResourcesArea';
+import { TeamArea, type AskApi } from './TeamArea';
 import { buildStations } from './stations';
 
 export function greeting() {
@@ -54,12 +55,14 @@ function hubFacts(p: Portfolio, firstName: string): HubFacts {
  * the signed-in page; the parts that differ (who has access, the home drawer's
  * staff tools) come in as props.
  */
-export function Experience({ portfolio, perms, firstName, people, access, drawer }: {
+export function Experience({ portfolio, perms, firstName, people, access, ask, drawer }: {
   portfolio: Portfolio; perms: Perms; firstName: string;
   /** How many people are on the portfolio, when known. */
   people: number | null;
   /** The "Who has access" area. */
   access: ReactNode;
+  /** Who answers what, and sending them a question. */
+  ask: AskApi;
   /** The home drawer (defaults to the read-only one). */
   drawer?: (home: Home, close: () => void) => ReactNode;
 }) {
@@ -92,6 +95,7 @@ export function Experience({ portfolio, perms, firstName, people, access, drawer
           {st.key === 'news' && <NewsArea portfolio={portfolio} />}
           {st.key === 'ahead' && <AheadArea portfolio={portfolio} />}
           {st.key === 'papers' && <PapersArea portfolio={portfolio} />}
+          {st.key === 'team' && <TeamArea api={ask} homes={perms.has('homes:view') ? portfolio.homes : []} />}
           {st.key === 'resources' && <ResourcesArea portfolio={portfolio} />}
           {st.key === 'access' && <div className="mx-embed">{access}</div>}
         </>

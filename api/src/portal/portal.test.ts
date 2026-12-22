@@ -410,6 +410,48 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect(people.owners[0].email).toBeNull(); // owners' emails are for staff only
   });
 
+  it('sends an owner to the person who answers, with their home, and keeps it if the email is down', async () => {
+    const list = await (await get('/portfolios/501/team', owner)).json() as { team: Record<string, string>[]; sent: unknown[]; canSend: boolean };
+    expect(list.team.map((m) => m.topic)).toEqual(['repairs', 'money', 'leasing', 'tenant', 'else', 'jon']);
+    expect(list.team.every((m) => m.name && m.phone && m.email.endsWith('@westromgroup.com') && !('cc' in m))).toBe(true);
+    expect(list).toMatchObject({ sent: [], canSend: true });
+
+    const home = (await ready('/portfolios/501', owner)).portfolio.homes[0];
+    const ok = await post('/portfolios/501/ask', { topic: 'repairs', home: home.id, text: '  Is the AC fixed?  ' }, owner);
+    expect(await ok.json()).toEqual({ ok: true, state: 'sent', to: 'Nathan', test: false });
+    expect(mails.at(-1)).toMatchObject({ to: { email: 'nathan@westromgroup.com' }, cc: 'al@westromgroup.com', from: { email: 'andrew@example.com' }, home: `${home.address}, ${home.city}`, text: 'Is the AC fixed?', portfolioId: '501', test: false });
+
+    mailDown = true;
+    expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Please call me.' }, owner)).json()).toMatchObject({ ok: true, state: 'pending', to: 'Jon' });
+    mailDown = false;
+    const mine = await (await get('/portfolios/501/team', owner)).json() as { sent: { text: string; to: string; sent: boolean }[] };
+    expect(mine.sent.map((x) => [x.text, x.to, x.sent])).toEqual([['Please call me.', 'Jon', false], ['Is the AC fixed?', 'Nathan', true]]);
+  });
+
+  it('refuses a stranger, another portfolio, a home that is not theirs, and an empty question', async () => {
+    const n = mails.length;
+    expect((await post('/portfolios/501/ask', { topic: 'repairs', text: 'Hello' })).status).toBe(401);
+    expect((await get('/portfolios/501/team')).status).toBe(401);
+    expect((await post('/portfolios/502/ask', { topic: 'repairs', text: 'Hello' }, owner)).status).toBe(403);
+    expect((await get('/portfolios/502/team', owner)).status).toBe(403);
+    expect((await post('/portfolios/501/ask', { topic: 'repairs', home: '999', text: 'Hello' }, owner)).status).toBe(400);
+    expect((await post('/portfolios/501/ask', { topic: 'nobody', text: 'Hello' }, owner)).status).toBe(400);
+    expect((await post('/portfolios/501/ask', { topic: 'money', text: ' ' }, owner)).status).toBe(400);
+    expect(mails).toHaveLength(n);
+  });
+
+  it('a staff member trying it writes to themselves; staff change who answers, with Westrom emails only', async () => {
+    expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Trying it' }, staff)).json()).toMatchObject({ test: true, to: 'Yousseff' });
+    expect(mails.at(-1)).toMatchObject({ to: { email: 'yousseff@westromgroup.com' }, cc: null, test: true });
+    const change = { topic: 'money', name: 'Alina', title: 'Accounting', email: 'alina@westromgroup.com', phone: '(817) 445-1108' };
+    expect((await post('/team', change, owner)).status).toBe(403);
+    expect((await post('/team', { ...change, email: 'alina@example.com' }, staff)).status).toBe(400);
+    expect((await post('/team', { ...change, cc: 'x@example.com' }, staff)).status).toBe(400);
+    expect((await post('/team', change, staff)).status).toBe(200);
+    await post('/portfolios/501/ask', { topic: 'money', text: 'When am I paid?' }, owner);
+    expect(mails.at(-1)!.to.email).toBe('alina@westromgroup.com');
+  });
+
   it('serves the photo from cdn.rentvine.com only, to people on the portfolio', async () => {
     const res = await get('/portfolios/501/photo/11', owner);
     expect(res.status).toBe(200);
@@ -516,49 +558,4 @@ describe.skipIf(!url)('portal over HTTP', () => {
     const denied = await sql`SELECT count(*)::int AS n FROM portal_audit WHERE action = 'denied'`;
     expect(denied[0].n).toBeGreaterThan(0);
   });
-
-  it('sends an owner to the person who answers, with their home, and keeps it if the email is down', async () => {
-    owner = await signIn('andrew@example.com');
-    staff = await signIn('yousseff@westromgroup.com');
-    const list = await (await get('/portfolios/501/team', owner)).json() as { team: Record<string, string>[]; sent: unknown[]; canSend: boolean };
-    expect(list.team.map((m) => m.topic)).toEqual(['repairs', 'money', 'leasing', 'tenant', 'else', 'jon']);
-    expect(list.team.every((m) => m.name && m.phone && m.email.endsWith('@westromgroup.com') && !('cc' in m))).toBe(true);
-    expect(list).toMatchObject({ sent: [], canSend: true });
-
-    const home = (await ready('/portfolios/501', owner)).portfolio.homes[0];
-    const ok = await post('/portfolios/501/ask', { topic: 'repairs', home: home.id, text: '  Is the AC fixed?  ' }, owner);
-    expect(await ok.json()).toEqual({ ok: true, state: 'sent', to: 'Nathan', test: false });
-    expect(mails.at(-1)).toMatchObject({ to: { email: 'nathan@westromgroup.com' }, cc: 'al@westromgroup.com', from: { email: 'andrew@example.com' }, home: `${home.address}, ${home.city}`, text: 'Is the AC fixed?', portfolioId: '501', test: false });
-
-    mailDown = true;
-    expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Please call me.' }, owner)).json()).toMatchObject({ ok: true, state: 'pending', to: 'Jon' });
-    mailDown = false;
-    const mine = await (await get('/portfolios/501/team', owner)).json() as { sent: { text: string; to: string; sent: boolean }[] };
-    expect(mine.sent.map((x) => [x.text, x.to, x.sent])).toEqual([['Please call me.', 'Jon', false], ['Is the AC fixed?', 'Nathan', true]]);
-  });
-
-  it('refuses a stranger, another portfolio, a home that is not theirs, and an empty question', async () => {
-    const n = mails.length;
-    expect((await post('/portfolios/501/ask', { topic: 'repairs', text: 'Hello' })).status).toBe(401);
-    expect((await get('/portfolios/501/team')).status).toBe(401);
-    expect((await post('/portfolios/502/ask', { topic: 'repairs', text: 'Hello' }, owner)).status).toBe(403);
-    expect((await get('/portfolios/502/team', owner)).status).toBe(403);
-    expect((await post('/portfolios/501/ask', { topic: 'repairs', home: '999', text: 'Hello' }, owner)).status).toBe(400);
-    expect((await post('/portfolios/501/ask', { topic: 'nobody', text: 'Hello' }, owner)).status).toBe(400);
-    expect((await post('/portfolios/501/ask', { topic: 'money', text: ' ' }, owner)).status).toBe(400);
-    expect(mails).toHaveLength(n);
-  });
-
-  it('a staff member trying it writes to themselves; staff change who answers, with Westrom emails only', async () => {
-    expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Trying it' }, staff)).json()).toMatchObject({ test: true, to: 'Yousseff' });
-    expect(mails.at(-1)).toMatchObject({ to: { email: 'yousseff@westromgroup.com' }, cc: null, test: true });
-    const change = { topic: 'money', name: 'Alina', title: 'Accounting', email: 'alina@westromgroup.com', phone: '(817) 445-1108' };
-    expect((await post('/team', change, owner)).status).toBe(403);
-    expect((await post('/team', { ...change, email: 'alina@example.com' }, staff)).status).toBe(400);
-    expect((await post('/team', { ...change, cc: 'x@example.com' }, staff)).status).toBe(400);
-    expect((await post('/team', change, staff)).status).toBe(200);
-    await post('/portfolios/501/ask', { topic: 'money', text: 'When am I paid?' }, owner);
-    expect(mails.at(-1)!.to.email).toBe('alina@westromgroup.com');
-  });
-
 });
