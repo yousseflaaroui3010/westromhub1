@@ -13,6 +13,11 @@
   --mx-rv: #1f5e3f;
   --mx-rv-bg: #dcebe2;
 }
+/* These draw their own focus ring. The site-wide one is !important inside the
+   base layer, so only a rule in that same layer can turn it off. */
+@layer base {
+  .pf-root :is(.mx-station, .mx-search input, .lx-ask input):focus-visible { outline: none !important; }
+}
 html.mx-lock, html.mx-lock body { overflow: hidden; }
 .mx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pf-root:has(.mx-area) > .pf-dock { display: none; }
