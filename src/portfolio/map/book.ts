@@ -5,14 +5,14 @@ import type { Entry, Home, Portfolio } from '../data';
  * recorded in, its entry number, and its paper trail (what happened, when,
  * and the document that proves it).
  *
- * Statements before November 2026 were kept in Propertyware, from November in
- * Rentvine (HANDOVER). The demo book is derived from the demo homes (their
- * rents, payment history and repairs), so every figure agrees with the rest of
- * the page. Real portfolios map Rentvine's entries (and later the Propertyware
- * archive) onto the same shape.
+ * Westrom moved from Propertyware to Rentvine on October 13, 2026, so a real
+ * October holds lines from both (`sources`). The demo book, derived from the
+ * demo homes so every figure agrees with the rest of the page, changes system
+ * on the first of a month instead (HANDOVER).
  */
 
-export type Kind = 'rent' | 'late fee' | 'fee' | 'repair' | 'payout';
+/** `carried`: a balance brought over at the switch. Shown, never counted as new money. */
+export type Kind = 'rent' | 'late fee' | 'added' | 'fee' | 'repair' | 'deposit' | 'payout' | 'carried';
 export type Source = 'Rentvine' | 'Propertyware' | 'Sample';
 /** `href`: a real document to open; without it the demo shows a sample rendering. */
 export interface DocRef { id: string; name: string; kind: 'invoice' | 'lease' | 'agreement' | 'statement' | 'photos'; href?: string }
@@ -36,44 +36,53 @@ export interface Line {
 }
 export interface BookMonth {
   month: string;
-  source: Source;
+  /** Where the month's lines are recorded: two systems in October 2026. */
+  sources: Source[];
   /** Balance held for the owner when the month opened and closed (reserve). Null when unknown. */
   openingCents: number | null;
   closingCents: number | null;
   lines: Line[];
-  /** Fees and repairs are not copied yet: the month cannot be checked to the cent. */
+  /** Propertyware's fees and repairs are missing: the month cannot be checked to the cent. */
   partial?: boolean;
 }
 
+/** The demo's first Rentvine month. */
 export const HANDOVER = '2026-11';
 export const RESERVE_CENTS = 35_000;
 export const FEE_RATE = 0.1;
 export const LATE_FEE_CENTS = 7_500;
 
 export const KIND_LABEL: Record<Kind, string> = {
-  rent: 'Rent', 'late fee': 'Late fees', fee: 'Management fee', repair: 'Repairs', payout: 'Paid to you',
+  rent: 'Rent', 'late fee': 'Late fees and charges', added: 'Money you added', fee: 'Management fee', repair: 'Repairs',
+  deposit: 'Tenant deposits', payout: 'Paid to you', carried: 'Carried over',
 };
 
-export interface Totals { inCents: number; feeCents: number; repairCents: number; paidCents: number; netCents: number }
+export interface Totals { inCents: number; feeCents: number; repairCents: number; depositCents: number; paidCents: number; netCents: number }
 
+/** A month's figures. Money that came back (a returned rent, a refunded repair) lowers its own figure. */
 export function totals(lines: Line[]): Totals {
-  const t = { inCents: 0, feeCents: 0, repairCents: 0, paidCents: 0, netCents: 0 };
-  for (const l of lines) {
-    const v = l.sign * l.cents;
-    t.netCents += v;
-    if (l.sign > 0) t.inCents += l.cents;
-    else if (l.kind === 'fee') t.feeCents += l.cents;
-    else if (l.kind === 'payout') t.paidCents += l.cents;
-    else t.repairCents += l.cents;
-  }
-  return t;
+  const net = (...kinds: Kind[]) => lines.reduce((sum, l) => (kinds.includes(l.kind) ? sum + l.sign * l.cents : sum), 0);
+  const out = (kind: Kind) => 0 - net(kind);
+  const t = { inCents: net('rent', 'late fee', 'added'), feeCents: out('fee'), repairCents: out('repair'), depositCents: out('deposit'), paidCents: out('payout') };
+  return { ...t, netCents: t.inCents - t.feeCents - t.repairCents - t.depositCents - t.paidCents };
 }
 
-/** Opening + everything in − everything out must equal closing, to the cent. */
-export function addsUp(m: BookMonth): boolean {
-  if (m.partial) return false;
-  if (m.openingCents === null || m.closingCents === null) return true;
-  return m.openingCents + totals(m.lines).netCents === m.closingCents;
+/**
+ * Opening + everything in − everything out must equal closing, to the cent.
+ * 'unknown' when a balance or some lines are missing: the page then never says it adds up.
+ */
+export function addsUp(m: BookMonth): 'yes' | 'no' | 'unknown' {
+  if (m.partial || m.openingCents === null || m.closingCents === null) return 'unknown';
+  return m.openingCents + totals(m.lines).netCents === m.closingCents ? 'yes' : 'no';
+}
+
+/** Westrom's fee as a share of the rent, or null when the month's rent line cannot tell (a move-in payment holds a deposit too). */
+export function feeShare(lines: Line[]): number | null {
+  const rent = lines.filter((l) => l.kind === 'rent');
+  if (rent.some((l) => l.sign < 0 || /^Move-in/.test(l.label))) return null;
+  const rentCents = rent.reduce((sum, l) => sum + l.cents, 0);
+  const { feeCents } = totals(lines);
+  return rentCents > 0 && feeCents > 0 ? Math.round((feeCents / rentCents) * 100) : null;
 }
 
 /** First and last initial ("Jordan Alexander Price" → "J.P."). */
@@ -214,19 +223,19 @@ export function demoBook(p: Portfolio, end = '2026-11', count = 12): BookMonth[]
     });
 
     lines.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-    return { month, source, openingCents: RESERVE_CENTS, closingCents: RESERVE_CENTS, lines };
+    return { month, sources: [source], openingCents: RESERVE_CENTS, closingCents: RESERVE_CENTS, lines };
   });
 }
 
 const KIND_OF: Record<Entry['kind'], Kind> = {
-  rent: 'rent', other: 'late fee', 'owner in': 'rent', bill: 'repair', deposit: 'repair', fee: 'fee', paid: 'payout',
+  rent: 'rent', other: 'late fee', 'owner in': 'added', bill: 'repair', deposit: 'deposit', fee: 'fee', paid: 'payout', carried: 'carried',
 };
 
 /** Real portfolios: Rentvine's explained months, with what proof the entry itself carries. */
 export function fromExplained(p: Portfolio): BookMonth[] {
   return (p.explained ?? []).map((m) => ({
     month: m.month,
-    source: m.month >= HANDOVER ? 'Rentvine' : 'Propertyware',
+    sources: (['Propertyware', 'Rentvine', 'Sample'] as const).filter((x) => m.entries.some((e) => e.source === x)),
     openingCents: null,
     closingCents: null,
     partial: m.partial,

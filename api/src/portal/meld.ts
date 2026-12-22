@@ -9,29 +9,14 @@
 // Only a short title, status, priority and dates leave this file: no tenant
 // names, phones, emails or long descriptions.
 
+import { looseKey, samePlace, streetKey, type Place } from './address';
+
 export interface PmCreds { clientId: string; clientSecret: string; multitenantId: string }
 export interface Meld { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean }
-export type MeldReader = (street: string, city: string) => Promise<Meld[] | null>;
+/** `multi`: a building with several units (its units' requests are its own). */
+export type MeldReader = (home: Place, multi?: boolean) => Promise<Meld[] | null>;
 
 const BASE = 'https://api.propertymeld.com/api/v2/';
-const SUFFIX: Record<string, string> = {
-  drive: 'dr', street: 'st', lane: 'ln', court: 'ct', road: 'rd', trail: 'trl', avenue: 'ave', boulevard: 'blvd', place: 'pl',
-  circle: 'cir', parkway: 'pkwy', terrace: 'ter', highway: 'hwy', way: 'way', cove: 'cv', ridge: 'rdg', crossing: 'xing', point: 'pt',
-  north: 'n', south: 's', east: 'e', west: 'w',
-};
-/** "412 Larkspur Bend Drive, Unit B" → "412 larkspur bend dr". */
-export function streetKey(line: string): string {
-  return line.toLowerCase().replace(/[,#].*$/, '').replace(/\b(apt|unit|suite|ste)\b.*$/, '').replace(/[^a-z0-9 ]/g, ' ')
-    .split(/\s+/).filter(Boolean).map((w) => SUFFIX[w] ?? w).join(' ');
-}
-
-const TYPES = new Set(['dr', 'st', 'ln', 'ct', 'rd', 'trl', 'ave', 'blvd', 'pl', 'cir', 'pkwy', 'ter', 'hwy', 'way', 'cv', 'rdg', 'xing', 'pt', 'bnd', 'bend', 'loop', 'run', 'path', 'row', 'sq']);
-/** The street line without its street type ("412 larkspur bend dr" → "412 larkspur bend"), for lines saved without one. */
-export function looseKey(key: string): string {
-  const words = key.split(' ');
-  return words.length > 2 && TYPES.has(words[words.length - 1]) ? words.slice(0, -1).join(' ') : key;
-}
-
 const CANCELLED = /cancel/i;
 const DONE = /complete/i;
 const short = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '');
@@ -52,7 +37,7 @@ export function slimMeld(raw: Record<string, unknown>): Meld | null {
 
 export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: typeof fetch = fetch, now = () => Date.now()): MeldReader {
   let token: { value: string; until: number; for: string } | null = null;
-  let props: { at: number; byStreet: Map<string, string[]> } | null = null;
+  let props: { at: number; byStreet: Map<string, { id: string; place: Place }[]> } | null = null;
 
   async function auth(c: PmCreds): Promise<string> {
     if (token && token.for === c.clientId && token.until > now()) return token.value;
@@ -82,24 +67,30 @@ export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: ty
     return out;
   }
 
-  return async (street, city) => {
+  return async (home, multi = false) => {
     const c = await creds();
     if (!c) return null;
     if (!props || now() - props.at > 24 * 3600_000) {
-      const byStreet = new Map<string, string[]>();
+      const byStreet = new Map<string, { id: string; place: Place }[]>();
       for (const p of await all(c, 'property/', { limit: '100' }, 40)) {
         const key = streetKey(short(p.line_1, 120));
         if (!key || p.id == null) continue;
-        for (const k of new Set([key, looseKey(key)])) byStreet.set(k, [...(byStreet.get(k) ?? []), String(p.id)]);
+        const line2 = short(p.line_2, 40);
+        // A bare "B" or "204" on the second line is a unit; anything else is kept as written.
+        const place: Place = {
+          address: `${short(p.line_1, 120)}${line2 ? ` ${/^[a-z0-9-]{1,5}$/i.test(line2) ? `#${line2}` : line2}` : ''}`,
+          city: short(p.city, 60) || null, zip: short(p.postcode, 12) || null,
+        };
+        const k = looseKey(key);
+        byStreet.set(k, [...(byStreet.get(k) ?? []), { id: String(p.id), place }]);
       }
       props = { at: now(), byStreet };
     }
-    const key = streetKey(street);
-    const ids = props.byStreet.get(key) ?? props.byStreet.get(looseKey(key)) ?? [];
-    void city; // several PropertyMeld properties on one street line are all read (rare)
+    const key = streetKey(home.address);
+    const ids = key ? (props.byStreet.get(looseKey(key)) ?? []).filter((p) => samePlace(home, p.place, multi)).map((p) => p.id) : [];
     const yearAgo = new Date(now() - 366 * 24 * 3600_000).toISOString().slice(0, 10);
     const melds: Meld[] = [];
-    for (const id of ids.slice(0, 3)) {
+    for (const id of ids.slice(0, 6)) {
       for (const raw of await all(c, 'meld/', { property: id, order_by: '-created', limit: '100' }, 5)) {
         const m = slimMeld(raw);
         if (m && (!m.opened || m.opened >= yearAgo)) melds.push(m);

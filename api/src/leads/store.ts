@@ -7,6 +7,12 @@
 // marked 'dead' and logged as an error (alert), never dropped silently.
 // Leads are kept permanently (owner decision, 2026-11-12).
 //
+// A lead over the daily cap is saved as 'held': not sent to the CRM (it may be a
+// flood) and never dropped (it may be a person). leadHealth turns red while any
+// are held. After a look at them, a person sends the real ones:
+//   UPDATE lead SET status = 'pending', next_attempt_at = now() WHERE status = 'held' AND ...;
+// and closes the rest with status = 'dead'.
+//
 // Claiming uses a lease: next_attempt_at is pushed into the future when a
 // sender takes a row, and `FOR UPDATE SKIP LOCKED` lets any number of API
 // replicas and workers share the queue without delivering a lead twice.
@@ -19,7 +25,7 @@ export const MAX_ATTEMPTS = 30;
 
 export interface LeadRow {
   submission_id: string;
-  status: 'pending' | 'delivered' | 'dead';
+  status: 'pending' | 'delivered' | 'dead' | 'held';
   token_verified: boolean;
   payload: Record<string, unknown>;
   client_ip: string | null;
@@ -35,6 +41,8 @@ export interface NewLead {
   clientIp: string;
   userAgent: string;
   estimate?: unknown;
+  /** Over the daily cap: saved, not delivered, until a person releases it. */
+  held?: boolean;
 }
 
 /** Backoff after `attempts` failures: 30 s, 1, 2, 4, 8, 16, 32 min, then hourly. */
@@ -58,8 +66,8 @@ export function pgLeadStore(sql: Sql): LeadStore {
   return {
     async insert(l) {
       const rows = await sql<LeadRow[]>`
-        INSERT INTO lead (submission_id, token_verified, payload, client_ip, user_agent, estimate, next_attempt_at)
-        VALUES (${l.submissionId}, ${l.tokenVerified}, ${sql.json(l.payload as never)}, ${l.clientIp}, ${l.userAgent},
+        INSERT INTO lead (submission_id, status, token_verified, payload, client_ip, user_agent, estimate, next_attempt_at)
+        VALUES (${l.submissionId}, ${l.held ? 'held' : 'pending'}, ${l.tokenVerified}, ${sql.json(l.payload as never)}, ${l.clientIp}, ${l.userAgent},
                 ${l.estimate ? sql.json(l.estimate as never) : null},
                 now() + ${LEASE_MS / 1000} * interval '1 second')
         ON CONFLICT (submission_id) DO NOTHING
@@ -104,22 +112,25 @@ export interface LeadHealth {
   pending: number;
   oldestPendingMinutes: number | null;
   deadLast24h: number;
+  /** Over the daily cap, waiting for a person. */
+  held: number;
   deliveredLast24h: number;
   rentvineLastOkHoursAgo: number | null;
 }
 
 /** Counts and ages only (no lead data). ok=false when leads are stuck. */
 export async function leadHealth(sql: Sql): Promise<LeadHealth> {
-  const [l] = await sql<{ pending: number; oldest: number | null; dead: number; delivered: number }[]>`
+  const [l] = await sql<{ pending: number; oldest: number | null; dead: number; held: number; delivered: number }[]>`
     SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending,
            (extract(epoch FROM now() - min(received_at) FILTER (WHERE status = 'pending')) / 60)::int AS oldest,
            count(*) FILTER (WHERE status = 'dead' AND received_at > now() - interval '24 hours')::int AS dead,
+           count(*) FILTER (WHERE status = 'held')::int AS held,
            count(*) FILTER (WHERE status = 'delivered' AND delivered_at > now() - interval '24 hours')::int AS delivered
     FROM lead`;
   const rv = await sql<{ h: number | null }[]>`
     SELECT (extract(epoch FROM now() - last_ok_at) / 3600)::int AS h FROM rentvine_status WHERE id = 1`.catch(() => []);
   const rentvineLastOkHoursAgo = rv[0]?.h ?? null;
   const oldest = l.oldest ?? null;
-  const ok = (oldest == null || oldest < 90) && l.dead === 0 && (rentvineLastOkHoursAgo == null || rentvineLastOkHoursAgo < 48);
-  return { ok, pending: l.pending, oldestPendingMinutes: oldest, deadLast24h: l.dead, deliveredLast24h: l.delivered, rentvineLastOkHoursAgo };
+  const ok = (oldest == null || oldest < 90) && l.dead === 0 && l.held === 0 && (rentvineLastOkHoursAgo == null || rentvineLastOkHoursAgo < 48);
+  return { ok, pending: l.pending, oldestPendingMinutes: oldest, deadLast24h: l.dead, held: l.held, deliveredLast24h: l.delivered, rentvineLastOkHoursAgo };
 }

@@ -9,9 +9,9 @@ import { migrate, type Sql } from '../db';
 import { MemoryStore } from '../security/store';
 import { codeHash, sixDigitCode } from './crypto';
 import { SNAPSHOT_VERSION, buildPortfolio, catalog, loadLists, parseFile, type RvApi } from './rentvine';
-import { shortName, turnFileLabel, viewFor } from './view';
+import { billFileLabel, portfolioFileKind, shortName, turnFileLabel, viewFor } from './view';
 import { parseTx, summarize } from './ledger';
-import { slimMeld, streetKey } from './meld';
+import { slimMeld } from './meld';
 
 // ── A fake Rentvine with the shapes the staff dashboard reads ──────────────
 const FIX: Record<string, unknown[]> = {
@@ -47,6 +47,7 @@ const FIX: Record<string, unknown[]> = {
 };
 const calls: string[] = [];
 const streetAsks: string[] = [];
+let streetNone = false;
 let streetOff = false;
 const STREET_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 7, 7]);
 const fakeRentvine: RvApi & { download(path: string): Promise<{ bytes: ArrayBuffer; type: string }> } = {
@@ -132,11 +133,10 @@ describe('portal pure parts', () => {
     expect(sum.lastPaid).toBe('2026-10-20');
   });
 
-  it('keeps only what an owner needs from a meld, and matches streets loosely', () => {
+  it('keeps only what an owner needs from a meld', () => {
     expect(slimMeld({ id: 1, reference_id: 'M-12', brief_description: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', created: '2026-07-01T10:00:00Z', marked_complete: '2026-07-03T09:00:00Z', tenant_name: 'Jordan Price', description: 'Call Jordan at 817-555-0100' }))
       .toEqual({ ref: 'M-12', title: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-01', closed: '2026-07-03', open: false });
     expect(slimMeld({ brief_description: 'x', status: 'TENANT_CANCELED' })).toBeNull();
-    expect(streetKey('412 Larkspur Bend Drive, Unit B')).toBe(streetKey('412 LARKSPUR BEND DR'));
   });
 
   it("labels a turnover's files by kind and keeps screening files from owners", () => {
@@ -145,8 +145,23 @@ describe('portal pure parts', () => {
     expect(turnFileLabel('Security Deposit Disposition.pdf')?.kind).toBe('deposit');
     expect(turnFileLabel('Notice to Vacate.pdf')?.kind).toBe('notice');
     expect(turnFileLabel('Lone Star Painting invoice 4411.pdf')?.kind).toBe('invoice');
-    expect(turnFileLabel('IMG_2231.JPG')?.kind).toBe('photo');
+    expect(turnFileLabel('Kitchen before.JPG')?.kind).toBe('photo');
+    expect(turnFileLabel('Move-Out Checklist.pdf')?.kind).toBe('walk');
     for (const n of ['Rental Application - Sam.pdf', 'Screening report.pdf', 'Driver License.jpg', 'Pay stubs.pdf', 'Bank statement.pdf']) expect(turnFileLabel(n)).toBeNull();
+  });
+
+  it('hides any file whose name does not say what it is, or says it is private', () => {
+    // An owner once could have downloaded the first of these as a "Photo".
+    for (const n of ['SS card.jpg', 'SSN.png', 'ID.jpg', 'Sam_ID_front.jpg', 'DL photo.png', 'IMG_2231.JPG', 'scan0012.pdf', 'Document (3).pdf', 'W-2 2025.pdf', 'w2.jpg', 'Voided check.jpg',
+      'Income photo.png', 'Employment letter.pdf', 'Visa.jpg', 'Birth certificate.pdf', 'Rental reference.pdf', 'EmploymentVerification.pdf', 'Paystub_photo.jpg', 'Deposit cashiers check.jpg']) expect([n, turnFileLabel(n)]).toEqual([n, null]);
+    // On a bill a plain PDF is its invoice; pictures still have to say what they show.
+    expect(billFileLabel('Lone Star Appliance INV-4411.pdf')).toEqual({ label: 'Invoice', kind: 'invoice' });
+    expect(billFileLabel('water heater after.jpg')?.kind).toBe('photo');
+    for (const n of ['IMG_1.jpg', 'W-9 Lone Star.pdf', 'Screening report.pdf', 'SS card.jpg']) expect([n, billFileLabel(n)]).toEqual([n, null]);
+    // The owner's own Files: known papers only.
+    expect(portfolioFileKind('PMA - Morgan.pdf')).toBe('agreement');
+    expect(portfolioFileKind('1099 2025.pdf')).toBe('tax');
+    for (const n of ['W-9 Andrew.pdf', 'Driver License Andrew.jpg', 'notes about owner.docx', 'Voided check.pdf']) expect([n, portfolioFileKind(n)]).toEqual([n, null]);
   });
 
   it('knows a picture by its first bytes', () => {
@@ -197,6 +212,16 @@ describe('portal pure parts', () => {
     expect(JSON.stringify(accountant)).not.toContain('Jordan');
     expect(JSON.stringify(accountant)).not.toContain('Sam');
 
+    // A lead: the house and the market. No papers, no repair requests, no activity.
+    const withMeld = { ...data, homes: data.homes.map((h) => ({ ...h, melds: [{ ref: 'M-1', title: 'AC not cooling', status: 'COMPLETE', priority: null, opened: '2026-11-01', closed: '2026-11-03', open: false }] })) };
+    const lead = viewFor(withMeld, 'prospect', now);
+    expect(lead.homes).toHaveLength(2);
+    expect(lead.documents).toEqual([]);
+    expect(lead.homes[1].files).toBeUndefined();
+    expect(lead.care).toBeUndefined();
+    expect(lead.feed).toEqual([]);
+    expect(viewFor(withMeld, 'owner', now).care?.melds).toHaveLength(2);
+
     const staff = viewFor(data, 'staff', now);
     expect(staff.homes[0].units[0].lease?.tenants).toEqual(['Jordan Alexander Price']);
     expect(staff.contacts?.[0].email).toBe('andrew@example.com');
@@ -217,6 +242,7 @@ describe.skipIf(!url)('portal over HTTP', () => {
     sql = postgres(url as string, { max: 2, onnotice: () => {} });
     await sql.unsafe('DROP TABLE IF EXISTS portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
     await migrate(sql);
+    await sql`TRUNCATE pw_record`; // another test file's Propertyware homes
     app = createApp({
       allowedOrigins: [ORIGIN],
       store: new MemoryStore(),
@@ -225,7 +251,7 @@ describe.skipIf(!url)('portal over HTTP', () => {
         warm: false,
         now: () => clock,
         rentvine: async () => fakeRentvine,
-        streetView: async (address) => { if (streetOff) return 'off'; streetAsks.push(address); return address.startsWith('2207 Mesquite') ? { bytes: STREET_JPEG, type: 'image/jpeg' } : null; },
+        streetView: async (address) => { if (streetOff) return 'off'; streetAsks.push(address); return address.startsWith('2207 Mesquite') && !streetNone ? { bytes: STREET_JPEG, type: 'image/jpeg' } : null; },
         estimate: async () => ({ low: 2080, high: 2260 }),
         sendCode: async (to, code) => { sent.push({ ...to, code }); },
         fetchImpl: (async (u: string) => {
@@ -347,6 +373,24 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect((await get('/portfolios/501/bills/abc', staff)).status).toBe(404);
   });
 
+  it("puts the months before the switch in from Propertyware, for this owner's homes only, and says they are partial", async () => {
+    const put = (kind: string, id: string, body: Record<string, unknown>) => sql`INSERT INTO pw_record (kind, id, body, sha256) VALUES (${kind}, ${id}, ${sql.json(body as never)}, 'x')`;
+    await put('building', '900', { idNumber: 1, portfolioID: 7, address: { address: '412 Larkspur Bend', city: 'Haslet', postalCode: '76052' } });
+    await put('building', '901', { idNumber: 2, portfolioID: 8, address: { address: '412 Larkspur Bend', city: 'Keller', postalCode: '76248' } });
+    await put('lease', '910', { buildingID: 900 });
+    await put('lease', '911', { buildingID: 901 });
+    await put('lease_payment', '920', { leaseID: 910, date: '2026-09-02', amount: -2100, status: 'Active' });
+    await put('lease_payment', '921', { leaseID: 911, date: '2026-09-02', amount: -7777, status: 'Active' });
+    const p = (await ready('/portfolios/501?as=owner', staff)).portfolio;
+    const month = (m: string) => p.explained.find((e: { month: string }) => e.month === m);
+    expect(month('2026-09')).toMatchObject({ partial: true, entries: [{ kind: 'rent', amountCents: 210000, source: 'Propertyware', home: '412 Larkspur Bend' }] });
+    expect(month('2026-10').entries.map((e: { source: string }) => e.source)).toContain('Rentvine'); // October is both
+    expect(month('2026-11').partial).toBeUndefined();
+    expect(p.ledger.find((m: { month: string }) => m.month === '2026-09').rentCents).toBe(210000);
+    expect(p.year.rentCents).toBe(640000);
+    await sql`TRUNCATE pw_record`;
+  });
+
   it('signs an owner in with the email Rentvine has, and shows only their portfolio', async () => {
     owner = await signIn('Andrew@Example.com');
     expect(sent.at(-1)!.name).toBe('Andrew Morgan');
@@ -367,20 +411,24 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/jpeg');
     expect(imageFetches).toEqual(['https://cdn.rentvine.com/photos/412.jpg']);
-    // No listing picture: the street picture comes before a Files-tab photo, fetched from Google once.
+    // No listing picture: the street picture comes before a Files-tab photo. Google's
+    // terms do not let us keep a copy: nothing is stored, here or in the browser.
     const street = await get('/portfolios/501/photo/12', owner);
     expect(street.status).toBe(200);
+    expect(street.headers.get('cache-control')).toBe('private, no-store');
     expect(new Uint8Array(await street.arrayBuffer())).toEqual(STREET_JPEG);
     await get('/portfolios/501/photo/12', owner);
-    expect(streetAsks).toEqual(['2207 Mesquite Trail, Fort Worth, TX 76179']);
-    // Google has no street picture: the Files-tab photo, downloaded once.
-    await sql`UPDATE portal_streetview SET bytes = NULL, type = NULL`;
+    expect(streetAsks).toEqual(Array(2).fill('2207 Mesquite Trail, Fort Worth, TX 76179'));
+    expect((await sql`SELECT 1 FROM portal_streetview`).length).toBe(0);
+    // Google has no street picture: only that is remembered. The Files-tab photo, downloaded once.
+    streetNone = true;
     const fromFiles = await get('/portfolios/501/photo/12', owner);
     expect(fromFiles.status).toBe(200);
     expect(fromFiles.headers.get('content-type')).toBe('image/jpeg');
     await get('/portfolios/501/photo/12', owner);
     expect(calls.filter((p) => p === 'files/950/download')).toHaveLength(1); // kept in memory
-    expect(streetAsks).toHaveLength(1); // the miss is remembered
+    expect(streetAsks).toHaveLength(3); // the miss is remembered
+    streetNone = false;
     expect((await get('/portfolios/501/photo/99', owner)).status).toBe(404);
     expect((await get('/portfolios/501/photo/11')).status).toBe(401);
   });
@@ -414,9 +462,23 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect((await ready('/portfolios/501', owner)).portfolio.homes[0].photo).toBe('/api/portal/portfolios/501/photo/11');
   });
 
+  it('reads a portfolio again when its last read died with a restart', async () => {
+    const minutesAgo = (n: number) => sql`UPDATE portal_snapshot SET state = 'building', data = NULL, started_at = ${new Date(clock - n * 60_000)} WHERE portfolio_id = '501'`;
+    const reads = () => calls.filter((p) => p === 'portfolios/501/statements' || p === 'get portfolios/501/statements').length;
+    await minutesAgo(1); // someone may still be reading it: wait
+    const before = reads();
+    expect(await (await get('/portfolios/501', owner)).json()).toMatchObject({ state: 'building' });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(reads()).toBe(before);
+    await minutesAgo(20); // nobody is: read it again
+    expect((await ready('/portfolios/501', owner)).portfolio.homes).toHaveLength(2);
+    expect(reads()).toBe(before + 1);
+  });
+
   it('lets an owner add an accountant, who signs in and gets money and papers but no tenants', async () => {
     expect((await post('/portfolios/501/members/add', { email: 'dana@cpa.example', role: 'accountant' }, owner)).status).toBe(200);
     expect((await post('/portfolios/501/members/add', { email: 'x@y.example', role: 'prospect' }, owner)).status).toBe(400);
+    expect((await post('/portfolios/501/members/add', { email: 'x@y.example', role: 'prospect' }, staff)).status).toBe(400); // a lead gets a page of their own, never a real portfolio
     accountant = await signIn('dana@cpa.example');
     const view = await ready('/portfolios/501', accountant);
     expect(view.role).toBe('accountant');

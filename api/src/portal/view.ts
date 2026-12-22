@@ -3,7 +3,7 @@
 // The output matches the page's Portfolio type (src/portfolio/data.ts).
 
 import { permissions, tenantLabel, type Role } from './access';
-import { billLabel, type ExplainedMonth, type LedgerSummary } from './ledger';
+import { billLabel, lastPaid, monthFigures, totalFigures, type ExplainedMonth, type LedgerSummary } from './ledger';
 import type { PortfolioData, PortfolioHome } from './rentvine';
 
 type Style = 'ranch' | 'twostory' | 'cottage' | 'modern' | 'duplex';
@@ -32,28 +32,57 @@ export function shortName(name: string): string {
   return out.slice(0, 16);
 }
 
+// Files are shown only when their name says what they are, and never when it says
+// they are private. An unknown name ("SS card.jpg", "scan0012.pdf") stays hidden:
+// staff can rename it, but a page cannot take back what an owner downloaded.
+const words = (name: string) => ` ${name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+const PRIVATE = new RegExp([
+  'applica', 'screening', 'credit (?:report|check|score)', 'background', 'criminal', 'evict', 'driver', 'licen[cs]e', 'passport', 'visa', 'birth',
+  'social', ' ssn? ', 'ss card', ' ids? ', ' dl ', 'identification', 'green card', ' ead ', 'itin',
+  'pay ?stub', 'pay ?slip', 'pay ?check', 'income', 'employ', 'salary', 'offer letter', 'reference', ' w ?[249] ', 'tax return', '1040',
+  ' banks? ', 'void(?:ed)? check', ' checks? ', 'cashier', 'money order', 'routing', ' ach ', 'direct deposit', ' cards? ',
+  'medical', 'doctor', 'disab', ' esa ', 'service animal', 'police', 'court (?:order|filing|notice)', 'attorney', 'military', ' pcs ',
+].join('|'));
+const isPrivate = (name: string) => PRIVATE.test(words(name).replace(/check ?(?:list|in|out)\b/g, 'walk'));
+const IMAGE = /\.(jpe?g|png|heic|webp|gif)$/i;
+const PROPERTY_PICTURE = /photo|picture| pics? |before|after|kitchen|bath|bed ?room|living|dining|garage|yard|exterior|interior|front|roof|fence|floor|carpet|paint|wall|ceiling|window|door|hvac|\bac\b|furnace|water heater|plumb|leak|damage|repair|appliance|fridge|refrigerator|stove|oven|dishwasher|washer|dryer|foundation|driveway|pool|deck|patio/;
+
 /** A turnover file in an owner's words, never its file name (which can carry a tenant's name). Null: not for owners. */
 export function turnFileLabel(name: string): { label: string; kind: string } | null {
-  const n = name.toLowerCase();
-  if (/(applica|screen|credit|background|driver|licen[cs]e|ssn|social security|pay ?stub|bank|id card|passport)/.test(n)) return null;
-  if (/(move.?out|walk|inspection|zinspector|condition)/.test(n)) return { label: 'Move-out walk report', kind: 'walk' };
+  if (isPrivate(name)) return null;
+  const n = words(name);
+  if (/(move ?out|walk|inspection|zinspector|condition)/.test(n)) return { label: 'Move-out walk report', kind: 'walk' };
   if (/(deposit|disposition|itemi[sz])/.test(n)) return { label: 'Deposit letter', kind: 'deposit' };
-  if (/(notice|ntv|vacate)/.test(n)) return { label: 'Notice to vacate', kind: 'notice' };
-  if (/(invoice|receipt|bid|estimate|quote|proposal)/.test(n)) return { label: 'Invoice or bid', kind: 'invoice' };
-  if (/\.(jpe?g|png|heic|webp|gif)$/.test(n) || /photo|picture|pic\b/.test(n)) return { label: 'Photo', kind: 'photo' };
-  if (/lease/.test(n)) return { label: 'Lease', kind: 'lease' };
-  return { label: 'Document', kind: 'other' };
+  if (/(notice| ntv |vacate)/.test(n)) return { label: 'Notice to vacate', kind: 'notice' };
+  if (/(invoice|receipt| bids? |estimate|quote|proposal)/.test(n)) return { label: 'Invoice or bid', kind: 'invoice' };
+  if (IMAGE.test(name) && PROPERTY_PICTURE.test(n)) return { label: 'Photo', kind: 'photo' };
+  if (/ lease /.test(n)) return { label: 'Lease', kind: 'lease' };
+  return null;
 }
 
-function docKind(name: string): string {
-  const n = name.toLowerCase();
-  if (/(management agreement|pma|txr.?2201)/.test(n)) return 'agreement';
-  if (/(addend|flood|hoa|lead|multiple property|access)/.test(n)) return 'addendum';
-  if (/lease/.test(n)) return 'lease';
-  if (/(inspection|move.?out|move.?in|zinspector)/.test(n)) return 'inspection';
-  if (/(1099|w-?9|tax)/.test(n)) return 'tax';
+/**
+ * A file attached to a bill. It was filed as that bill's paper, so a PDF with a
+ * plain name is its invoice; private names, and pictures that do not say what
+ * they show, stay hidden.
+ */
+export function billFileLabel(name: string): { label: string; kind: string } | null {
+  if (isPrivate(name)) return null;
+  if (IMAGE.test(name)) return PROPERTY_PICTURE.test(words(name)) ? { label: 'Photo', kind: 'photo' } : /invoice|receipt/.test(words(name)) ? { label: 'Invoice', kind: 'invoice' } : null;
+  return { label: 'Invoice', kind: 'invoice' };
+}
+
+/** What a file on the owner's own portfolio is, or null when its name does not say (it is then not shown). */
+export function portfolioFileKind(name: string): string | null {
+  if (isPrivate(name)) return null;
+  const n = words(name);
+  if (/(management agreement| pma | txr ?2201 )/.test(n)) return 'agreement';
+  if (/(addend|flood| hoa |lead based|lead paint|multiple property| access )/.test(n)) return 'addendum';
+  if (/ lease /.test(n)) return 'lease';
+  if (/(inspection|move ?out|move ?in|zinspector)/.test(n)) return 'inspection';
+  if (/( 1099 |tax)/.test(n)) return 'tax';
   if (/statement/.test(n)) return 'statement';
-  return 'addendum';
+  if (/agreement/.test(n)) return 'agreement';
+  return null;
 }
 
 const DAY = 86_400_000;
@@ -70,8 +99,8 @@ export const WESTROM_CONTACT = { name: 'Westrom Group', title: 'Your property ma
 /** `added`: home id → when staff added its picture (a newer picture gets a new address, so browsers fetch it). */
 /** `street`: a street picture can be asked for any home (Street View is set up); a miss falls back to the drawing in the browser. */
 /** `ledger`: the portfolio's last 12 months from Rentvine's transactions (null until the first sweep). */
-/** `older`: months before the move to Rentvine, from the Propertyware copy; they replace Rentvine's (empty) months. */
-export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street = false, ledger: LedgerSummary | null = null, older: ExplainedMonth[] = []) {
+/** `explained`: the same 12 months with Propertyware's lines joined in (switchover.ts); the ledger's own when left out. */
+export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street: false | { none: Set<string> } = false, ledger: LedgerSummary | null = null, explained: ExplainedMonth[] = ledger?.explained ?? []) {
   const perms = permissions(role);
   const photo = (homeId: string) => `/api/portal/portfolios/${encodeURIComponent(data.id)}/photo/${encodeURIComponent(homeId)}`;
 
@@ -80,7 +109,8 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     const h32 = hash(h.id);
     return {
       id: h.id, address: h.address, city: h.city, zip: h.zip, county: h.county,
-      style: styleOf(h), palette: h32 % 5, photo: added.has(h.id) ? `${photo(h.id)}?v=${added.get(h.id)}` : h.photoUrl || h.photoFile || street ? photo(h.id) : undefined,
+      style: styleOf(h), palette: h32 % 5, ...(!added.has(h.id) && !h.photoUrl && h.photoFile?.kind !== 'listing' && street && !street.none.has(h.id) ? { photoFrom: 'Google Street View' } : {}),
+      photo: added.has(h.id) ? `${photo(h.id)}?v=${added.get(h.id)}` : h.photoUrl || h.photoFile || street ? photo(h.id) : undefined,
       beds: first?.beds ?? null, baths: first?.baths ?? null, sqft: first?.sqft ?? null, yearBuilt: h.yearBuilt,
       hoa: null,
       marketLowCents: perms.has('market:view') ? h.marketLowCents : null,
@@ -112,34 +142,38 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
   const chronological = [...data.statements].sort((a, b) => (a.to ?? '').localeCompare(b.to ?? ''));
   // Month by month from Rentvine's transactions when the sweep has them; Rentvine's
   // saved statements otherwise (few owners have any).
-  const moved = ledger && (ledger.totals.rentCents || ledger.totals.paidCents || ledger.totals.billsCents || ledger.totals.feesCents);
+  const moved = explained.some((m) => m.entries.some((e) => e.kind !== 'carried'));
+  const figures = moved ? explained.map(monthFigures) : [];
+  const paidOn = lastPaid(explained);
   const months = !money ? [] : moved
-    ? ledger!.months.map((m) => ({ month: m.month, rentCents: m.rentCents + m.otherInCents, feesCents: m.feesCents, repairsCents: m.billsCents, paidCents: m.paidCents }))
+    ? figures.map((m) => ({ month: m.month, rentCents: m.rentCents + m.otherInCents, feesCents: m.feesCents, repairsCents: m.billsCents, paidCents: m.paidCents }))
     : chronological.filter((s) => s.to).map((s) => ({
       month: s.to!.slice(0, 7), rentCents: s.incomeCents, feesCents: s.expenseCents, repairsCents: 0, paidCents: s.paidCents, expensesCents: s.expenseCents,
     }));
-  const year = money && moved ? { ...ledger!.totals, lastPaid: ledger!.lastPaid, months: ledger!.months.length } : undefined;
+  const year = money && moved ? { ...totalFigures(figures), lastPaid: paidOn, months: figures.length } : undefined;
 
   // Care: the repairs and services paid for the homes (Rentvine), and the
   // maintenance requests and how fast they were closed (PropertyMeld).
-  const meldsSetUp = data.homes.some((h) => h.melds !== undefined);
-  const melds = !perms.has('homes:view') ? [] : data.homes.flatMap((h) => (h.melds ?? []).map((m) => ({
+  const meldsSetUp = perms.has('feed:view') && data.homes.some((h) => h.melds !== undefined);
+  const melds = !perms.has('homes:view') || !perms.has('feed:view') ? [] : data.homes.flatMap((h) => (h.melds ?? []).map((m) => ({
     ...m, home: h.address, days: m.opened && m.closed ? Math.max(0, Math.round((Date.parse(m.closed) - Date.parse(m.opened)) / 86_400_000)) : null,
   }))).sort((a, b) => (b.opened ?? '').localeCompare(a.opened ?? ''));
-  const repairs = !money || !moved ? [] : ledger!.bills.map((b) => ({ date: b.date, home: b.home, description: billLabel(b.description), amountCents: b.amountCents }));
+  const repairs = !money || !ledger ? [] : ledger.bills.map((b) => ({ date: b.date, home: b.home, description: billLabel(b.description), amountCents: b.amountCents }));
   const care = (repairs.length || melds.length || meldsSetUp) ? { repairs, melds, meldsSetUp } : undefined;
 
   // What happened lately, newest first: payments to the owner, requests closed, leases signed.
   const feed: { date: string; kind: string; title: string; body: string; isNew?: boolean }[] = [];
-  if (money && moved) {
-    for (const m of [...ledger!.months].reverse().slice(0, 3)) {
-      if (m.paidCents > 0) {
-        feed.push({
-          date: ledger!.lastPaid && ledger!.lastPaid.startsWith(m.month) ? ledger!.lastPaid : `${m.month}-28`, kind: 'payment',
-          title: `${dollars(m.paidCents)} paid to you`,
-          body: `${dollars(m.rentCents + m.otherInCents)} of rent came in for ${monthName(m.month)}; after Westrom's fee and ${m.billsCents ? `${dollars(m.billsCents)} of bills` : 'no bills'}, ${dollars(m.paidCents)} went to your account.`,
-        });
-      }
+  if (money && moved && perms.has('feed:view')) {
+    for (const m of [...figures].reverse().slice(0, 3)) {
+      if (m.paidCents <= 0) continue;
+      const part = explained.find((e) => e.month === m.month)?.partial;
+      const came = `${dollars(m.rentCents + m.otherInCents)} of rent came in for ${monthName(m.month)}`;
+      const went = `${dollars(m.paidCents)} went to your account`;
+      feed.push({
+        date: paidOn?.startsWith(m.month) ? paidOn : `${m.month}-28`, kind: 'payment', title: `${dollars(m.paidCents)} paid to you`,
+        // A month whose fees and repairs are still being copied never says there were none.
+        body: part ? `${came}; ${went}.` : `${came}; after Westrom's fee and ${m.billsCents > 0 ? `${dollars(m.billsCents)} of bills` : 'no bills'}, ${went}.`,
+      });
     }
   }
   for (const m of melds.slice(0, 12)) {
@@ -150,7 +184,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
       feed.push({ date: m.opened, kind: 'repair', title: `In progress: ${m.title}`, body: `${m.home}. Opened ${shortDay(m.opened)}; we are on it.` });
     }
   }
-  if (perms.has('tenancy:view')) {
+  if (perms.has('tenancy:view') && perms.has('feed:view')) {
     for (const h of data.homes) for (const u of h.units) {
       const start = u.lease?.start;
       if (start && daysUntil(start, now) > -120 && daysUntil(start, now) <= 0) {
@@ -179,10 +213,13 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     keyDates.push({ date: nextProtestDeadline(now), title: 'Property tax protest deadline', detail: `Check the appraisal notice for ${data.homes.length === 1 ? 'your home' : `all ${data.homes.length} homes`}`, kind: 'tax', href: '/taxes' });
   }
 
-  const documents = !perms.has('documents:view') ? [] : data.files.map((f) => ({
-    name: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), kind: docKind(f.name), date: f.created ?? '', fileId: f.id,
-    href: `/api/portal/portfolios/${encodeURIComponent(data.id)}/files/${encodeURIComponent(f.id)}`,
-  }));
+  const documents = !perms.has('documents:view') ? [] : data.files.flatMap((f) => {
+    const kind = portfolioFileKind(f.name);
+    return kind ? [{
+      name: f.name.replace(/\.[a-z0-9]{2,4}$/i, ''), kind, date: f.created ?? '', fileId: f.id,
+      href: `/api/portal/portfolios/${encodeURIComponent(data.id)}/files/${encodeURIComponent(f.id)}`,
+    }] : [];
+  });
 
   return {
     id: data.id,
@@ -192,10 +229,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     since: data.since ? data.since.slice(0, 4) : '',
     homes, ledger: months, statements, feed, keyDates, documents, year, care,
     // Every line of each month with its Rentvine entry, for "your statement, explained".
-    explained: money && moved ? ledger!.explained.map((m) => {
-      const pw = older.find((o) => o.month === m.month);
-      return pw && pw.entries.length && !m.entries.length ? pw : m;
-    }) : undefined,
+    explained: money && moved ? explained : undefined,
     manager: WESTROM_CONTACT,
     real: true,
     // Owner names and emails only for staff, who send the invites.

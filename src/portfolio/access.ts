@@ -32,7 +32,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   // An owner's CPA or bookkeeper: the money and the paperwork, nothing about tenants.
   accountant: ['money:view', 'statements:download', 'documents:view', 'alerts:view'],
   // A lead before signing: their house, the market, sample documents.
-  prospect: ['homes:view', 'market:view', 'documents:view'],
+  prospect: ['homes:view', 'market:view'],
   staff: [
     'homes:view', 'tenancy:view', 'tenancy:names', 'money:view', 'statements:download',
     'documents:view', 'feed:view', 'showings:view', 'alerts:view', 'market:view',

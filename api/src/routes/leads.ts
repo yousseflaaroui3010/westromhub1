@@ -90,6 +90,8 @@ const LeadSchema = z.object({
 }).passthrough();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Beyond this many times the daily cap a submission is a flood, not a busy day: it is not even saved. */
+const HELD_FACTOR = 10;
 const LEAD_TYPES = ['owner', 'tenant', 'vendor', 'other'];
 
 /**
@@ -237,9 +239,13 @@ export function leadRoutes(opts: {
 
       const daily = await store.hit('lead-day:' + new Date().toISOString().slice(0, 10), 26 * 3600_000);
       if (daily.count === Math.floor(submitCap * 0.8)) console.warn(`[leads] 80% of daily submission cap (${submitCap})`);
-      if (daily.count > submitCap) {
-        if (daily.count === submitCap + 1) console.error(`[leads] daily submission cap ${submitCap} reached; further submissions dropped today`);
-        return reject('daily-cap');
+      // Over the cap the visitor still gets the estimate and the lead is still
+      // saved, as 'held': nothing goes to the CRM or by email until a person has
+      // looked (the health check turns red). Far over it, it is a flood.
+      const held = daily.count > submitCap;
+      if (held) {
+        if (daily.count === submitCap + 1) console.error(`[leads] daily submission cap ${submitCap} reached; further leads today are saved as 'held' and need a person`);
+        if (!leadStore || daily.count > submitCap * HELD_FACTOR) return reject('daily-cap');
       }
 
       // Guide email: one per address per 24h, and a global daily ceiling so a
@@ -249,14 +255,14 @@ export function leadRoutes(opts: {
       // owner (or one whose first deal failed on a LeadSimple 429) never got a
       // deal. A second deal is recoverable; a missing one is a lost lead.
       let sendGuide = ebook;
-      if (ebook) {
+      if (ebook && !held) {
         const firstForAddress = await store.setIfAbsent('guide:' + sha(email.toLowerCase()), 24 * 3600_000);
         if (!firstForAddress) {
           console.warn('[leads] guide already sent to this address in the last 24h; forwarding the lead without a second guide');
           sendGuide = false;
         }
       }
-      if (sendGuide) {
+      if (sendGuide && !held) {
         const guides = await store.hit('guide-day:' + new Date().toISOString().slice(0, 10), 26 * 3600_000);
         if (guides.count > guideCap) {
           if (guides.count === guideCap + 1) console.error(`[leads] daily guide-email cap ${guideCap} reached`);
@@ -310,7 +316,8 @@ export function leadRoutes(opts: {
       // 1. Save first. A lead we have stored is never lost.
       if (leadStore) {
         try {
-          const row = await leadStore.insert({ submissionId: lead.submission_id, tokenVerified, payload: forward, clientIp: ip, userAgent, estimate: ownEstimate });
+          const row = await leadStore.insert({ submissionId: lead.submission_id, tokenVerified, payload: forward, clientIp: ip, userAgent, estimate: ownEstimate, held });
+          if (held) return c.json(answer(null));
           if (!row) {
             // A retry of a lead we already have: answer as it was answered.
             const prev = await leadStore.get(lead.submission_id);

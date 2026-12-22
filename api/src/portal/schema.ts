@@ -71,15 +71,21 @@ CREATE TABLE IF NOT EXISTS portal_photo (
   uploaded_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (portfolio_id, home_id)
 );
--- Street pictures from Google Street View (bytes NULL: Google has none; asked again after 30 days).
+-- Homes Google Street View has no picture of (asked again after 30 days). The
+-- pictures themselves are never kept: Google's terms do not allow a copy, so
+-- the ones stored until December 2026 are deleted here.
 CREATE TABLE IF NOT EXISTS portal_streetview (
   portfolio_id   text NOT NULL,
   home_id        text NOT NULL,
-  bytes          bytea,
-  type           text,
   checked_at     timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (portfolio_id, home_id)
 );
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'portal_streetview' AND column_name = 'bytes') THEN
+    EXECUTE 'DELETE FROM portal_streetview WHERE bytes IS NOT NULL';
+    ALTER TABLE portal_streetview DROP COLUMN bytes, DROP COLUMN type;
+  END IF;
+END $$;
 -- Each portfolio's transactions of the last 12 months (Rentvine's accounting
 -- transactions), replaced whole by each sweep (every 6 hours).
 CREATE TABLE IF NOT EXISTS portal_ledger (

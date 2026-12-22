@@ -15,7 +15,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'feed:view', 'showings:view', 'alerts:view', 'market:view', 'members:view', 'members:manage',
   ],
   accountant: ['money:view', 'statements:download', 'documents:view', 'alerts:view'],
-  prospect: ['homes:view', 'market:view', 'documents:view'],
+  prospect: ['homes:view', 'market:view'],
   staff: [
     'homes:view', 'tenancy:view', 'tenancy:names', 'money:view', 'statements:download',
     'documents:view', 'feed:view', 'showings:view', 'alerts:view', 'market:view',

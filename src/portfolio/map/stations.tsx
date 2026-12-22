@@ -3,7 +3,7 @@ type Perms = ReadonlySet<Permission>;
 import type { Portfolio } from '../data';
 import { DEMO_STORY } from '../story';
 import { floorName, floorOf, storyFor } from './homeStory';
-import { TODAY, daysFromToday, fmtDate, money } from '../ui';
+import { clock, daysFrom, fmtDate, money } from '../ui';
 import { totals, type BookMonth } from './book';
 import { inProtestSeason } from '../../lib/resources';
 
@@ -33,14 +33,14 @@ export const HUES: Record<StationKey, string> = {
 export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number | null): Station[] {
   const units = p.homes.flatMap((h) => h.units);
   const rented = units.filter((u) => u.status === 'occupied' || u.status === 'renewal').length;
-  const today = p.real ? new Date() : TODAY;
+  const today = clock(p);
   const turning = p.homes.find((h) => ['moveout', 'ready', 'market', 'movein'].includes(floorOf(h, today)));
   const last = book.at(-1);
   const paid = last ? totals(last.lines).paidCents : 0;
   const openFixes = (p.care?.melds.filter((m) => m.open).length ?? 0) + p.homes.flatMap((h) => h.workOrders).filter((w) => w.state !== 'done').length;
   const fresh = p.feed.filter((f) => f.isNew);
   const papers = p.homes.reduce((n, h) => n + (h.files?.filter((f) => f.date).length ?? 0), 0);
-  const next = [...p.keyDates].filter((k) => daysFromToday(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const next = [...p.keyDates].filter((k) => daysFrom(k.date, today) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
   const demoTurn = !p.real && turning?.address === DEMO_STORY.address;
   const turnStory = turning ? storyFor(turning, today, !!p.real, { melds: p.care?.melds }) : null;
   // Resources: tax and insurance help for every owner. In protest season (Jan 1 to May 15) it says so, once a season.

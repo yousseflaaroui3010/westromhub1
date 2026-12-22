@@ -1,6 +1,6 @@
 import { ArrowUpRight, CalendarClock, Globe, Info, Mail, Phone } from 'lucide-react';
 import type { Portfolio } from '../data';
-import { TODAY } from '../ui';
+import { clock } from '../ui';
 import { COUNTIES } from '../../lib/constants';
 import { BROKER_DISCLAIMER, INSURANCE_BROKERS, POLICY_CHECKS, PROTEST_COMPANIES, TAX_YEAR, taxPhase } from '../../lib/resources';
 import { MonthList, type Item } from './areas';
@@ -23,7 +23,7 @@ function splitCounties(portfolio: Portfolio) {
  * laid out for an owner who is already signed in.
  */
 export function ResourcesArea({ portfolio }: { portfolio: Portfolio }) {
-  const today = portfolio.real ? new Date() : TODAY;
+  const today = clock(portfolio);
   const now = taxPhase(today);
   const at = TAX_YEAR.findIndex((t) => t.key === now);
   const { mine, others } = splitCounties(portfolio);
@@ -69,7 +69,7 @@ export function ResourcesArea({ portfolio }: { portfolio: Portfolio }) {
         <section className="mx-res-sec" aria-labelledby="res-dates">
           <p className="mx-answer-k">Your homes</p>
           <h3 className="mx-res-h" id="res-dates">Your next tax and insurance dates</h3>
-          <MonthList items={dates} upcoming />
+          <MonthList items={dates} upcoming={today} />
         </section>
       )}
 

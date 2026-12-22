@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 import { createApp } from '../app';
 import { connect, migrate, type Sql } from '../db';
-import { pgLeadStore, backoffMs, MAX_ATTEMPTS } from './store';
+import { pgLeadStore, leadHealth, backoffMs, MAX_ATTEMPTS } from './store';
 import { issueToken, verifyToken, TOKEN_MAX_AGE_MS } from './tokens';
 import { deliverDue } from '../worker';
 
@@ -68,6 +68,27 @@ describe.skipIf(!url)('durable leads (real Postgres)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'info').mockImplementation(() => {});
+  });
+
+  it('saves a lead over the daily cap as held, sends it nowhere, and turns the health check red until someone looks', async () => {
+    await sql`DELETE FROM lead`;
+    const capped = createApp({
+      extractor: null, allowedOrigins: ['https://wgcassetguide.com'], leadAllowedOrigins: [ORIGIN], extractDailyCap: 0,
+      leadGateway: { ...up, store: pgLeadStore(sql), tokenKey: KEY, tokenIssuer: 'n8n', dailySubmitCap: 1 },
+    });
+    const first = lead('cap-token-aaaaaaaaaa'), second = lead('cap-token-bbbbbbbbbb');
+    await submit(capped, first, '203.0.113.211');
+    const res = await submit(capped, second, '203.0.113.212');
+    expect(await res.json()).toMatchObject({ ok: true }); // the visitor sees no difference
+    expect(calls.map((c) => c.body.submission_id)).toEqual([first.submission_id]);
+    expect((await row(second.submission_id)).status).toBe('held');
+    expect((await pgLeadStore(sql).claimDue(10)).length).toBe(0); // the worker leaves it alone
+    expect(await leadHealth(sql)).toMatchObject({ ok: false, held: 1 });
+    // A person looked and sent it on.
+    await sql`UPDATE lead SET status = 'pending', next_attempt_at = now() WHERE status = 'held'`;
+    expect((await pgLeadStore(sql).claimDue(10)).map((l) => l.submission_id)).toEqual([second.submission_id]);
+    expect((await leadHealth(sql)).held).toBe(0);
+    await sql`DELETE FROM lead`;
   });
 
   it('n8n up: stored, delivered at once, visitor gets the estimate', async () => {

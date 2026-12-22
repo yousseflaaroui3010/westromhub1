@@ -3,7 +3,7 @@ import { ArrowUpRight, Check, Download, Lock, Mail, Phone, X } from 'lucide-reac
 import { ROLE_LABEL, ROLE_PERMISSIONS, tenantLabel, type Membership, type Permission, type Role } from './access';
 import type { Home, Portfolio, Unit, UnitStatus } from './data';
 import { BlobReveal, HouseArt, HouseBlueprint } from './HouseArt';
-import { Reveal, daysFromToday, fmtDate, fmtMonth, leaseEndShort, money, reducedMotion } from './ui';
+import { Reveal, clock, daysFrom, fmtDate, fmtMonth, leaseEndShort, money, reducedMotion } from './ui';
 
 const dash = (n: number | null | undefined, f: (n: number) => string = String) => (n == null ? '—' : f(n));
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
@@ -29,7 +29,7 @@ export function HomePicture({ home, perms, intro, label, className }: { home: Ho
       className={className}
       intro={intro}
       label={label}
-      base={<HouseArt key={home.photo ?? "art"} style={home.style} palette={home.palette} photo={home.photo} />}
+      base={<HouseArt key={home.photo ?? "art"} style={home.style} palette={home.palette} photo={home.photo} from={home.photoFrom} />}
       reveal={<HouseBlueprint style={home.style} facts={factsFor(home, perms)} />}
     />
   );
@@ -264,6 +264,9 @@ function PhotoAdder({ tools, own }: { tools: PhotoTools; own: boolean }) {
   );
 }
 
+/** "40 days left", or how long ago it ended (a tenant who stayed on). */
+const leaseLeft = (days: number) => (days < 0 ? `ended ${-days} ${days === -1 ? 'day' : 'days'} ago` : days === 0 ? 'ends today' : `${days} ${days === 1 ? 'day' : 'days'} left`);
+
 export function HomeDrawer({ home, portfolio, perms, onClose, photoTools }: { home: Home; portfolio: Portfolio; perms: Perms; onClose: () => void; photoTools?: PhotoTools }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -303,7 +306,7 @@ export function HomeDrawer({ home, portfolio, perms, onClose, photoTools }: { ho
               {u.lease ? (
                 <>
                   <p>{u.lease.tenants.map((t) => tenantLabel(t, perms)).join(' and ')} · {money(u.rentCents)} a month · deposit {money(u.lease.depositCents)}</p>
-                  <p className="pf-muted">{u.lease.monthToMonth ? `Month to month since ${fmtDate(u.lease.end, { month: 'long', year: 'numeric' })}` : `${fmtDate(u.lease.start)} to ${fmtDate(u.lease.end)} · ${daysFromToday(u.lease.end)} days left`}</p>
+                  <p className="pf-muted">{u.lease.monthToMonth ? `Month to month since ${fmtDate(u.lease.end, { month: 'long', year: 'numeric' })}` : `${fmtDate(u.lease.start)} to ${fmtDate(u.lease.end)} · ${leaseLeft(daysFrom(u.lease.end, clock(portfolio)))}`}</p>
                 </>
               ) : u.listing && perms.has('showings:view') ? (
                 <>
@@ -468,7 +471,7 @@ export function CareChapter({ portfolio }: { portfolio: Portfolio }) {
 export function Updates({ portfolio }: { portfolio: Portfolio }) {
   const [latest, ...rest] = portfolio.feed;
   return (
-    <Chapter id="updates" kicker={daysFromToday(latest.date) >= -7 ? 'This week' : 'Lately'} title={null}>
+    <Chapter id="updates" kicker={daysFrom(latest.date, clock(portfolio)) >= -7 ? 'This week' : 'Lately'} title={null}>
       <div className="pf-update">
         <p className="pf-update-date">{fmtDate(latest.date, { weekday: 'long', month: 'long', day: 'numeric' })}{latest.isNew && <span>New</span>}</p>
         <p className="pf-update-text">{portfolio.real ? `${latest.title}. ${latest.body}` : latest.body}</p>
@@ -495,7 +498,7 @@ export function Ahead({ portfolio }: { portfolio: Portfolio }) {
         {portfolio.keyDates.map((d, i) => {
           const body = (
             <>
-              <b className="pf-ahead-days">{daysFromToday(d.date)}<small>days</small></b>
+              <b className="pf-ahead-days">{daysFrom(d.date, clock(portfolio))}<small>days</small></b>
               <span className="pf-ahead-title">{d.title}</span>
               <span className="pf-muted">{fmtDate(d.date, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
               <span className="pf-muted">{d.detail}</span>

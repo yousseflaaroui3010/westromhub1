@@ -45,4 +45,18 @@ describe('statement explainer lines', () => {
     expect(all.at(-1)!.month).toBe('2026-11');
     expect(all[0].entries).toEqual([]);
   });
+
+  it('keeps every line of a busy month', () => {
+    const many = Array.from({ length: 400 }, (_, i) => parseTx(row(1000 + i, 2, '1.00', '2026-11-05', 'Rent'))!);
+    const m = summarize(many, NOW);
+    expect(m.explained.at(-1)!.entries).toHaveLength(400);
+    expect(m.months.at(-1)!.rentCents).toBe(40000);
+  });
+
+  it('nets a reversed payout and calls a move-in payment what it is', () => {
+    const back = [row(1, 16, '900.00', '2026-11-10', 'ACH'), row(2, 17, '900.00', '2026-11-12', 'ACH returned'), row(3, 2, '4200.00', '2026-11-02', 'Initial Deposit')].map((r) => parseTx(r)!);
+    const m = summarize(back, NOW);
+    expect(m.months.at(-1)!.paidCents).toBe(0);
+    expect(m.explained.at(-1)!.entries[0].label).toBe('Move-in payment (deposit and first rent)');
+  });
 });

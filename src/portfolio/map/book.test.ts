@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PORTFOLIOS } from '../data';
-import { FEE_RATE, HANDOVER, addsUp, bookFor, demoBook, fromExplained, totals } from './book';
+import { PORTFOLIOS, type Entry } from '../data';
+import { TODAY, clock, daysFrom } from '../ui';
+import { FEE_RATE, HANDOVER, addsUp, bookFor, demoBook, feeShare, fromExplained, totals } from './book';
 
 const owners = PORTFOLIOS.filter((p) => p.stage === 'owner');
 
@@ -9,7 +10,7 @@ describe('the money book', () => {
     const book = demoBook(p);
     expect(book).toHaveLength(12);
     for (const m of book) {
-      expect(addsUp(m)).toBe(true);
+      expect(addsUp(m)).toBe('yes');
       const t = totals(m.lines);
       expect(t.paidCents).toBe(t.inCents - t.feeCents - t.repairCents);
     }
@@ -32,8 +33,8 @@ describe('the money book', () => {
   it('reads months before the handover from Propertyware and after from Rentvine, and the balance carries over', () => {
     const book = demoBook(owners[0]);
     const i = book.findIndex((m) => m.month === HANDOVER);
-    expect(book.slice(0, i).every((m) => m.source === 'Propertyware' && m.lines.every((l) => l.source === 'Propertyware'))).toBe(true);
-    expect(book.slice(i).every((m) => m.source === 'Rentvine')).toBe(true);
+    expect(book.slice(0, i).every((m) => m.sources.join() === 'Propertyware' && m.lines.every((l) => l.source === 'Propertyware'))).toBe(true);
+    expect(book.slice(i).every((m) => m.sources.join() === 'Rentvine')).toBe(true);
     expect(book[i - 1].closingCents).toBe(book[i].openingCents);
   });
 
@@ -66,7 +67,7 @@ describe('the money book', () => {
     expect(book).toHaveLength(1);
     expect(book[0].lines.map((l) => [l.kind, l.ref])).toEqual([['rent', '11'], ['payout', '15']]);
     expect(fromExplained(real)[0].openingCents).toBeNull();
-    expect(addsUp(book[0])).toBe(true);
+    expect(addsUp(book[0])).toBe('unknown'); // no balance to check against: never "adds up to the cent"
   });
 
   it('never claims a partial Propertyware month adds up', () => {
@@ -74,9 +75,45 @@ describe('the money book', () => {
       { date: '2026-10-03', kind: 'rent' as const, sign: 1 as const, amountCents: 187500, home: '2207 Mesquite Trail', label: 'Rent', source: 'Propertyware' as const, ref: 'PW-p1' },
     ] }] };
     const [m] = bookFor(real);
-    expect(m.source).toBe('Propertyware');
+    expect(m.sources).toEqual(['Propertyware']);
     expect(m.partial).toBe(true);
-    expect(addsUp(m)).toBe(false);
+    expect(addsUp(m)).toBe('unknown');
     expect(m.lines[0].trail.map((s) => s.title)).toContain("Copied, unchanged, into Westrom's archive");
+  });
+
+  const line = (kind: Entry['kind'], sign: 1 | -1, amountCents: number, source: Entry['source'] = 'Rentvine', label: string = kind): Entry =>
+    ({ date: '2026-10-14', kind, sign, amountCents, home: null, label, source, ref: '1' });
+  const month = (...entries: Entry[]) => bookFor({ ...owners[0], real: true, explained: [{ month: '2026-10', entries }] })[0];
+
+  it('says when a month does not add up', () => {
+    const m = { ...month(line('rent', 1, 100)), openingCents: 0, closingCents: 99 };
+    expect(addsUp(m)).toBe('no');
+    expect(addsUp({ ...m, closingCents: 100 })).toBe('yes');
+  });
+
+  it('counts each kind as what it is', () => {
+    const m = month(line('rent', 1, 200000), line('owner in', 1, 5000), line('fee', -1, 20000), line('bill', -1, 30000), line('bill', 1, 10000),
+      line('deposit', -1, 7000), line('paid', -1, 90000), line('paid', 1, 90000), line('paid', -1, 80000), line('carried', 1, 35000));
+    expect(totals(m.lines)).toEqual({ inCents: 205000, feeCents: 20000, repairCents: 20000, depositCents: 7000, paidCents: 80000, netCents: 78000 });
+    expect(m.lines.find((l) => l.kind === 'added')).toBeTruthy(); // money the owner added is not rent
+  });
+
+  it('gives the fee as a share of rent, and only when the rent line is only rent', () => {
+    expect(feeShare(month(line('rent', 1, 200000), line('other', 1, 7500), line('fee', -1, 20000)).lines)).toBe(10);
+    expect(feeShare(month(line('rent', 1, 400000, 'Rentvine', 'Move-in payment (deposit and first rent)'), line('fee', -1, 20000)).lines)).toBeNull();
+    expect(feeShare(month(line('fee', -1, 20000)).lines)).toBeNull();
+  });
+
+  it('names both systems in the month Westrom changed', () => {
+    expect(month(line('rent', 1, 100, 'Propertyware'), line('paid', -1, 100)).sources).toEqual(['Propertyware', 'Rentvine']);
+  });
+});
+
+describe('days', () => {
+  it('counts from the real day on real pages, whatever the hour, and from the fixed day in the demo', () => {
+    for (const h of [0, 9, 23]) expect(daysFrom('2026-12-31', new Date(2026, 11, 22, h, 30))).toBe(9);
+    expect(daysFrom('2026-12-21', new Date(2026, 11, 22, 23, 59))).toBe(-1);
+    expect(clock({ real: true }).getTime()).toBeGreaterThan(Date.now() - 5000);
+    expect(clock({})).toBe(TODAY);
   });
 });

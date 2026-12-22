@@ -7,7 +7,7 @@ import type { Home, Portfolio } from '../data';
 import { HomeDrawer } from '../sections';
 import { StoryChapter } from '../story';
 import { floorName, floorOf, storyFor } from './homeStory';
-import { TODAY, fmtDate, reducedMotion } from '../ui';
+import { TODAY, clock, fmtDate, reducedMotion } from '../ui';
 import { bookFor } from './book';
 import { EstateMap, type HubFacts } from './EstateMap';
 import { HomesArea, NewsArea, AheadArea, PapersArea, RepairsArea } from './areas';
@@ -195,7 +195,7 @@ export function Experience({ portfolio, perms, firstName, people, access, drawer
   });
 
   const st = stations.find((s) => s.key === shown) ?? null;
-  const today = portfolio.real ? new Date() : TODAY;
+  const today = clock(portfolio);
   const turning = portfolio.homes.find((h) => ['ready', 'market', 'moveout', 'movein'].includes(floorOf(h, today))) ?? null;
 
   return (
