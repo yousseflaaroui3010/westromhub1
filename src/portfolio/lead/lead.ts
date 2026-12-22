@@ -58,6 +58,8 @@ export const LEADS: Lead[] = [
     ],
   },
 ];
+/** ?as= names a lead too (?as=marcus), not only ?as=priya&lead=marcus. */
+export const isLead = (key: string | null) => LEADS.some((l) => l.key === key);
 export const leadBy = (key: string | null) => LEADS.find((l) => l.key === key) ?? LEADS[0];
 
 /** A typed address, matched to the demo's invented homes only: it never makes up facts for a real one. */
@@ -79,6 +81,8 @@ export function at(h: LeadHome, t: number): Speed {
   const mix = (a: number, b: number) => a + (b - a) * k;
   return { rentCents: Math.round(mix(h.fast.rentCents, h.wait.rentCents) / 1000) * 1000, days: Math.round(mix(h.fast.days, h.wait.days)) };
 }
+/** What to call the price they are looking at. The page starts at the fast one, like its headline. */
+export const priceName = (t: number) => (t === 0 ? 'our estimate to rent it fast' : t === 1 ? 'our estimate if you wait for more' : 'a price in between');
 /** Rent collected in the first 12 months, the empty days taken off. Whole dollars, so what is shown adds up. */
 export const firstYear = (s: Speed) => Math.round((s.rentCents * 12 * (365 - s.days)) / 36_500) * 100;
 
@@ -155,8 +159,8 @@ export const personFor = (q: string) => TEAM.find((t) => t.words.test(q.toLowerC
 export interface Person { topic: AskTopic; name: string; title: string; phone: string; photo: string | null }
 /** The demo shows the real team too (api/src/portal/ask.ts DEFAULT_TEAM). */
 export const DEMO_TEAM: Person[] = ([
-  ['repairs', 'Nathan', 'Maintenance coordinator'], ['money', 'Raeann', 'Accounting'], ['leasing', 'Marifer', 'Leasing and marketing'],
-  ['tenant', 'Heather', 'Assistant property manager'], ['else', 'Andrea', 'Front desk'], ['jon', 'Jon', 'Owner of Westrom Group'],
+  ['repairs', 'Nathan', 'Maintenance Coordinator'], ['money', 'Raeann', 'Account Manager'], ['leasing', 'Marifer', 'Marketing & Operations Support'],
+  ['tenant', 'Heather', 'Assistant Property Manager'], ['else', 'Andrea', 'Receptionist'], ['jon', 'Jon', 'Owner of Westrom Group'],
 ] as [AskTopic, string, string][]).map(([topic, name, title]) => ({ topic, name, title, phone: OFFICE, photo: `/team/${name.toLowerCase()}.webp` }));
 export function personOf(team: Person[], who: Who): Person {
   return team.find((p) => p.topic === TOPIC[who]) ?? { topic: TOPIC[who], name: TEAM.find((t) => t.key === who)!.name, title: '', phone: officeOf(team), photo: null };
@@ -165,6 +169,38 @@ export function personOf(team: Person[], who: Who): Person {
 export const officeOf = (team: Person[]) => team.find((p) => p.topic === 'else')?.phone ?? OFFICE;
 /** What a call button may say: most of the team is reached at the office number, not on a line of their own. */
 export const callWords = (p: Person, team: Person[]) => (p.phone === officeOf(team) ? 'Call the office' : `Call ${p.name}`);
+
+/** What is sent with a question. `home` is the one on screen: without it staff cannot tell which of several it is about. */
+export const askBody = (topic: AskTopic, text: string, email: string | null, home: number) => ({ topic, text, email: email ?? undefined, home });
+
+export interface AskSaid { done: boolean; head: string; text: string; call: boolean }
+/** What to say after a question. Saved is not sent: when the mail is slow we say so, and give the phone. */
+export function askSaid(r: { state: string; to: string; test?: boolean }, there: string | null, about: string | null): AskSaid {
+  const it = about ? ` about ${about}` : '', done = r.state === 'sent';
+  if (r.test) return { done, head: `Test ${done ? 'sent' : 'saved'}${it}.`, text: 'It goes to you, not to the team.', call: false };
+  const answer = `The answer comes to ${there ?? 'your email'}.`;
+  return done ? { done, head: `Sent to ${r.to}${it}.`, text: answer, call: false }
+    : { done, head: `Saved for ${r.to}${it}.`, text: `The email is slow right now. We keep trying. ${answer} If it cannot wait, call`, call: true };
+}
+
+/* ---------------- The label on the rent chart ---------------- */
+
+export interface Spot { dx: number; dy: number; anchor: 'start' | 'middle' | 'end' }
+/** Beside the dot, then above and below it. */
+const SPOTS: Spot[] = [
+  { dx: 20, dy: -14, anchor: 'start' }, { dx: -20, dy: -14, anchor: 'end' }, { dx: 20, dy: 30, anchor: 'start' }, { dx: -20, dy: 30, anchor: 'end' },
+  { dx: 0, dy: -26, anchor: 'middle' }, { dx: 0, dy: 42, anchor: 'middle' }, { dx: 22, dy: 8, anchor: 'start' }, { dx: -22, dy: 8, anchor: 'end' },
+];
+/** The first place for "Your home" where it covers no other home and stays in the picture. Sized for the phone, where the words are biggest. */
+export function labelSpot(me: { x: number; y: number }, dots: { x: number; y: number }[], frame: { l: number; r: number; t: number; b: number }, spots = SPOTS): Spot {
+  const wide = 118, up = 20, down = 6, room = 9;
+  const covered = (s: Spot) => {
+    const x0 = me.x + s.dx - (s.anchor === 'end' ? wide : s.anchor === 'middle' ? wide / 2 : 0), y = me.y + s.dy;
+    if (x0 < frame.l || x0 + wide > frame.r || y - up < frame.t || y + down > frame.b) return 100;
+    return dots.filter((d) => d.x > x0 - room && d.x < x0 + wide + room && d.y > y - up - room && d.y < y + down + room).length;
+  };
+  return spots.reduce((best, s) => (covered(s) < covered(best) ? s : best));
+}
 
 /* ---------------- The answers ---------------- */
 
@@ -182,7 +218,7 @@ export const ANSWERS: Answer[] = [
   { key: 'other', topic: 'Money', q: 'Are there any other fees?', a: 'Yes, for special cases. 10% of the cost when getting the home ready for a tenant costs $2,500 or more. $75 each time we use a home warranty, and $75 if you use a vendor who does not meet our rules. $125 an hour if you ask us to deal with an insurance claim or go to court. We can also bill costs such as certified mail, photos, travel, or help with a refinance.', words: 'other any more extra hidden fee fees special surprise', source: [from('agreement', 'parts 4, 6 and 14')] },
   { key: 'paid', topic: 'Money', q: 'When am I paid?', a: 'Every month. We send you the rent we collected, less fees and costs, with a statement of what came in and went out.', words: 'paid pay payout payment receive rent money send month statement', source: [from('agreement', 'part 7')] },
   { key: 'howlong', topic: 'Renting', q: 'How long until it is rented?', a: 'It depends on the price. Your rent page shows our estimate for two prices.', words: 'long days time soon fast quickly rented vacant empty', source: [{ paper: null, at: 'the two prices and days staff set for this home' }], see: { station: 'rent', label: 'See both prices' } },
-  { key: 'shown', topic: 'Renting', q: 'How is my home shown?', a: 'We advertise it and list it with the agents’ listing service (MLS). When it is empty, people can visit without an agent, after we check who they are. You sign your OK for that first. Other agents can show it too.', words: 'show shown showing visit tour view advertise market list listing mls agent keybox lockbox', source: [from('access', 'parts A and B'), from('agreement', 'parts 7 and 15')] },
+  { key: 'shown', topic: 'Renting', q: 'How is my home shown?', a: 'We advertise it and list it with the agents’ listing service (MLS). When it is empty, people can visit without an agent, after we check who they are. You sign your OK for that first. You are responsible for any damage, injury or loss from those visits, unless our own negligence caused it. Other agents can show it too.', words: 'show shown showing visit tour view advertise market list listing mls agent keybox lockbox', source: [from('access', 'parts A, B and C'), from('agreement', 'parts 7 and 15')] },
   { key: 'screen', topic: 'Renting', q: 'How do you choose a tenant?', a: 'We check credit, income, rental history and background against written rules.', words: 'screen screening choose tenant pick credit background check applicant approve', source: [from('screening', 'the whole page')] },
   { key: 'qualify', topic: 'Renting', q: 'What does it take to qualify?', a: 'Income of more than 3 times the rent. 2 years of rental or mortgage history we can check. No eviction, foreclosure, felony conviction or bankruptcy in the last 5 years. With an average credit score of 625 or under, we may ask for a bigger deposit.', words: 'qualify qualified tenant rules requirement criteria income credit score earn applicant', source: [from('screening', 'the whole page')] },
   { key: 'pets', topic: 'Renting', q: 'Do you allow pets?', a: 'Yes, with rules. At most 2 pets in a home, each at least 1 year old, and some dog breeds are not allowed. The tenant pays $300 for each pet, not refunded. An assistance animal is not a pet, and the law treats it differently.', words: 'pet pets dog dogs cat cats animal animals allow breed', source: [from('screening', 'pet policy'), from('animals', 'page 1')] },

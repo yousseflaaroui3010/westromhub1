@@ -4,7 +4,7 @@ import { Phone } from 'lucide-react';
 import { Frame } from '../Frame';
 import { call } from '../api';
 import { LeadExperience, type LeadSent, type LiveLead } from './LeadExperience';
-import { OFFICE, failure, type Lead, type Nearby, type Person, type Speed } from './lead';
+import { OFFICE, askBody, failure, type Lead, type Nearby, type Person, type Speed } from './lead';
 
 /** What GET /api/portal/lead/:token answers (api/src/portal/leads.ts publicLead). */
 interface Answer {
@@ -33,15 +33,16 @@ function toLead(token: string, a: Answer): Lead {
   };
 }
 
-/** A real lead's page, opened by its link: no sign-in. */
-export default function LeadPage({ token }: { token: string }) {
+/** A real lead's page, opened by its link: no sign-in. `token` null: the link is damaged, which looks the same as a closed page. */
+export default function LeadPage({ token }: { token: string | null }) {
   const [params, setParams] = useSearchParams();
   const [answer, setAnswer] = useState<Answer | null>(null);
   /** The status it failed with; 0 is no connection. */
-  const [error, setError] = useState<number | null>(null);
+  const [error, setError] = useState<number | null>(token ? null : 404);
   const [busy, setBusy] = useState(true);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
+    if (!token) return;
     let live = true;
     void call<Answer>(`/lead/${token}`).then((r) => {
       if (!live) return;
@@ -54,15 +55,15 @@ export default function LeadPage({ token }: { token: string }) {
   const retry = useCallback(() => { setBusy(true); setNonce((n) => n + 1); }, []);
   // Back online: no need to press anything.
   useEffect(() => { if (error !== 0) return; window.addEventListener('online', retry); return () => window.removeEventListener('online', retry); }, [error, retry]);
-  const lead = useMemo(() => answer && toLead(token, answer), [token, answer]);
+  const lead = useMemo(() => answer && token ? toLead(token, answer) : null, [token, answer]);
   const index = Math.min(Math.max(0, Number(params.get('h')) || 0), Math.max(0, (lead?.homes.length ?? 1) - 1));
   useEffect(() => { document.title = lead ? `${lead.homes[index].home.address} · Westrom Group` : 'Your home · Westrom Group'; }, [lead, index]);
 
   const opened = useCallback<LiveLead['opened']>((o) => { void call(`/lead/${token}/opened`, o); }, [token]);
   const ask = useCallback<LiveLead['ask']>(async (topic, text, email) => {
-    const r = await call<LeadSent>(`/lead/${token}/ask`, { topic, text, email: email ?? undefined });
+    const r = await call<LeadSent>(`/lead/${token}/ask`, askBody(topic, text, email, index));
     return r.ok ? r.data : { error: r.error, code: r.code };
-  }, [token]);
+  }, [token, index]);
 
   if (!lead || !answer) {
     const why = error === null ? null : failure(error);
@@ -83,7 +84,7 @@ export default function LeadPage({ token }: { token: string }) {
     <Frame label="Your home" who={{ name: lead.name, role: 'Prepared by Westrom Group' }} footnote="Westrom Group" watchKey={`${token}:${index}`}
       menu={answer.staff ? [{ label: 'All leads', href: '/portfolio/leads' }] : []}>
       {answer.staff && <p className="lx-staffbar">{answer.status === 'draft' ? 'Draft: only staff can open this. Check the prices, then open it from Leads.' : 'You are signed in as staff: what you open here is not counted.'}</p>}
-      <LeadExperience key={`${token}:${index}`} lead={lead} index={index} onHome={go} live={{ opened, ask, emailHint: answer.emailHint, canSend: answer.canSend, team: answer.team }} />
+      <LeadExperience key={`${token}:${index}`} lead={lead} index={index} onHome={go} live={{ opened, ask, emailHint: answer.emailHint, staff: answer.staff, canSend: answer.canSend, team: answer.team }} />
     </Frame>
   );
 }

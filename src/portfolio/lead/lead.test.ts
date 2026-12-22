@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
-  ANSWERS, DEMO_TEAM, LEADS, OFFICE, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, at, callNote, callWords, compare, failure, findAddress, firstVisit, firstYear, forget, keepEmail, month, myEmail,
-  openedBy, personFor, personOf, plan, record, whenSettled,
+  ANSWERS, DEMO_TEAM, LEADS, OFFICE, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askBody, askSaid, at, callNote, callWords, compare, failure, findAddress, firstVisit, firstYear, forget, isLead, keepEmail, labelSpot, leadBy, month, myEmail,
+  openedBy, personFor, personOf, plan, priceName, record, whenSettled,
 } from './lead';
 
 const say = (key: string) => ANSWERS.find((a) => a.key === key)!.a;
@@ -102,6 +104,7 @@ describe('the answers say what the papers say', () => {
     ['pets', /2 pets.*1 year.*breeds.*assistance animal is not a pet/i],
     ['qualify', /3 times the rent.*2 years.*5 years.*625/],
     ['deposit', /You do.*send.*to you/], ['insurance', /\$500,000.*15 days/], ['ninety', /90 days.*monthly management fees/], ['breaks', /12 months.*no new leasing fee/],
+    ['shown', /without an agent.*You are responsible for any damage, injury or loss.*unless our own negligence/], // access form, part C
   ])('%s', (key, words) => expect(say(key)).toMatch(words));
 
   it('does not promise what no paper supports', () => {
@@ -123,11 +126,52 @@ describe('the team', () => {
     expect(JSON.stringify([TEAM, DEMO_TEAM])).not.toMatch(/mc?a?c?kenzie/i);
   });
 
+  it('has the names and titles staff see too', () => {
+    const api = readFileSync(join(__dirname, '../../../api/src/portal/ask.ts'), 'utf8');
+    for (const p of DEMO_TEAM) expect(api).toContain(`name: '${p.name}', title: '${p.title}'`);
+    expect(api).toContain(`OFFICE_PHONE = '${OFFICE}'`);
+  });
+
   it('says "Call the office" unless the person has a line of their own', () => {
     const jon = personOf(DEMO_TEAM, 'jon');
     expect(callWords(jon, DEMO_TEAM)).toBe('Call the office');
     expect(callWords({ ...jon, phone: '(817) 555-0100' }, DEMO_TEAM)).toBe('Call Jon');
     expect(personOf([], 'repairs')).toMatchObject({ name: 'Repairs', phone: OFFICE, photo: null });
+  });
+});
+
+describe('after a question', () => {
+  it('goes with the home on screen, the second one too', () => {
+    expect(askBody('repairs', 'Hi there', null, 1)).toEqual({ topic: 'repairs', text: 'Hi there', email: undefined, home: 1 });
+    expect(askBody('jon', 'Hi there', 'sample@example.com', 0)).toMatchObject({ email: 'sample@example.com', home: 0 });
+  });
+
+  it('says sent only when it was sent, and gives the phone when it was not', () => {
+    expect(askSaid({ state: 'sent', to: 'Jon' }, 'j•••@example.com', '12 Sample Trail')).toEqual({ done: true, head: 'Sent to Jon about 12 Sample Trail.', text: 'The answer comes to j•••@example.com.', call: false });
+    const slow = askSaid({ state: 'pending', to: 'Jon' }, null, null);
+    expect(slow).toMatchObject({ done: false, head: 'Saved for Jon.', call: true });
+    expect(slow.text).toMatch(/We keep trying\..*If it cannot wait, call$/);
+    expect(askSaid({ state: 'pending', to: 'Sam', test: true }, null, null)).toMatchObject({ head: 'Test saved.', call: false });
+  });
+});
+
+describe('the price on every stop', () => {
+  it('has a name, the fast one first', () => {
+    expect([0, 1, 0.4].map(priceName)).toEqual(['our estimate to rent it fast', 'our estimate if you wait for more', 'a price in between']);
+  });
+});
+
+describe('the label on the rent chart', () => {
+  const frame = { l: 78, r: 620, t: 0, b: 232 };
+  it('covers no other home', () => {
+    expect(labelSpot({ x: 300, y: 100 }, [], frame)).toMatchObject({ dx: 20, dy: -14 });
+    // As on the reviewed page: a home just up and to the right.
+    const dots = [{ x: 390, y: 82 }, { x: 316, y: 108 }, { x: 360, y: 112 }, { x: 276, y: 128 }];
+    expect(labelSpot({ x: 300, y: 100 }, dots, frame)).toMatchObject({ dx: -20, dy: -14, anchor: 'end' });
+  });
+  it('stays in the picture', () => {
+    expect(labelSpot({ x: 600, y: 100 }, [], frame).anchor).toBe('end');
+    expect(labelSpot({ x: 90, y: 10 }, [], frame).dy).toBeGreaterThan(0);
   });
 });
 
@@ -148,6 +192,11 @@ describe('the page', () => {
     expect(PAPERS).toHaveLength(12);
     expect(new Set(PAPERS.map((p) => p.href)).size).toBe(12);
     for (const p of PAPERS) expect(p.href).toMatch(/^https:\/\/links\.gogoodjuju\.com\/l\/[\w-]+$/);
+  });
+
+  it('opens each demo lead by name', () => {
+    expect([isLead('marcus'), isLead('andrew'), isLead(null)]).toEqual([true, false, false]);
+    expect(leadBy('marcus').name).toBe('Marcus Reed');
   });
 
   it('knows its invented addresses and no others', () => {

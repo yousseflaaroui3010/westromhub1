@@ -2,9 +2,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { pageOf, STAFF_PAGES } from '../pages';
+import { leadToken, pageOf, STAFF_PAGES } from '../pages';
+import { PORTFOLIOS } from '../data';
+import { bookFor } from './book';
 import { EstateMap } from './EstateMap';
 import { Face } from './Face';
+import { MoneyArea } from './MoneyArea';
 import { HEAD_HUES, HUES, type StationKey } from './stations';
 import { AskedItem, demoAsk, teamAfter, type Asked, type TeamAnswer } from './TeamArea';
 
@@ -42,12 +45,29 @@ describe('who to ask', () => {
   });
 });
 
+describe('the money page a possible client sees', () => {
+  it('has no systems of ours and nobody to call; the owner demo has both', () => {
+    const shown = (sample: boolean) => text(renderToStaticMarkup(<MoneyArea portfolio={PORTFOLIOS[0]} book={bookFor(PORTFOLIOS[0], sample)} />));
+    expect(shown(true)).not.toMatch(/propertyware|rentvine|call /i);
+    expect(shown(false)).toMatch(/Propertyware.*Rentvine.*Call Heather, \(817\) 445-1108/);
+  });
+});
+
 describe('pages under /portfolio', () => {
   it('knows each page by its address, so signing in never moves its visitor', () => {
     expect(['/portfolio/leads', '/portfolio/connect/', '/portfolio/team', '/portfolio', '/portfolio/501', '/portfolio/setup'].map((p) => pageOf(p).page))
       .toEqual(['leads', 'connect', 'team', 'home', 'one', '']);
     expect(pageOf('/portfolio/501').id).toBe('501');
     expect([...STAFF_PAGES]).toEqual(['leads', 'connect', 'team']);
+  });
+
+  it('opens a lead page from a link an email app added to, and never the sign-in', () => {
+    const token = 'aB3_-'.repeat(4) + 'xY';
+    for (const extra of ['', '/', '.', ')', ').', '%29', '>', '/?', ',thanks']) expect([extra, leadToken(`/portfolio/lead/${token}${extra}`)]).toEqual([extra, token]);
+    // Damaged: still a lead page, one that says it is not open.
+    for (const bad of [token.slice(0, 20), `${token}zz`, '', 'x/y']) expect([bad, leadToken(`/portfolio/lead/${bad}`)]).toEqual([bad, null]);
+    expect(leadToken('/portfolio/lead')).toBeNull();
+    for (const other of ['/portfolio', '/portfolio/leads', '/portfolio/501', '/portfolio-preview']) expect(leadToken(other)).toBeUndefined();
   });
 });
 

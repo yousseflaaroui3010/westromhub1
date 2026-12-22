@@ -8,8 +8,8 @@ import { MapShell } from '../map/MapShell';
 import { HUES, type Station, type StationKey } from '../map/stations';
 import { money } from '../ui';
 import {
-  ANSWERS, DEMO_TEAM, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, at, callWords, compare, firstVisit, firstYear, keepEmail, month, myEmail, officeOf, openedBy, personFor, personOf, plan, record, whenSettled,
-  type Answer, type Lead, type LeadHome, type Paper, type Nearby, type Person, type Source, type Speed, type Topic, type Who,
+  ANSWERS, DEMO_TEAM, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askSaid, at, callWords, compare, firstVisit, firstYear, keepEmail, labelSpot, month, myEmail, officeOf, openedBy, personFor, personOf, plan, priceName, record, whenSettled,
+  type Answer, type AskSaid, type Lead, type LeadHome, type Paper, type Nearby, type Person, type Source, type Speed, type Topic, type Who,
 } from './lead';
 import { Face } from '../map/Face';
 import './lead.css';
@@ -25,6 +25,8 @@ export interface LiveLead {
   ask: (topic: AskTopic, text: string, email: string | null) => Promise<LeadSent | { error: string; code?: string }>;
   /** The address we already have for them, masked. */
   emailHint: string | null;
+  /** Staff looking at the page: their question is a test, and comes to them. */
+  staff: boolean;
   /** False: questions cannot be sent from here right now, so we offer the phone. */
   canSend: boolean;
   /** Who answers each topic. */
@@ -82,7 +84,7 @@ export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; inde
   const team = live?.team ?? DEMO_TEAM;
   const several = lead.homes.length > 1;
   const [params] = useSearchParams();
-  const [t, setT] = useState(() => (compare(h).better === 'wait' ? 1 : 0));
+  const [t, setT] = useState(0);
   const [rooms, setRooms] = useState<Rooms>('ask');
   const pick = at(h, t);
   const kept = month(pick.rentCents).keepCents;
@@ -127,7 +129,7 @@ export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; inde
         stations={stations}
         facts={{
           hello: `${greeting()}, ${lead.first}`, headline: ['Your home would rent for', `${money(h.fast.rentCents)}.`],
-          sub: `${[street(h), h.home.city].filter(Boolean).join(', ')} · our estimate, in about ${h.fast.days} days`,
+          sub: `${[street(h), h.home.city].filter(Boolean).join(', ')} · ${priceName(0)}, in about ${h.fast.days} days`,
           streak: 0, nextPayout: null, counts: false, left: 'stops to see', done: 'You have seen it all',
           above: several && (
             <nav className="mx-seg lx-homes" aria-label="Your homes">
@@ -144,11 +146,11 @@ export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; inde
           <div className="lx">
             {st.key === 'homes' && <HomeStop h={h} rooms={rooms} onRooms={setRooms} log={log} />}
             {st.key === 'rent' && <RentStop h={h} t={t} onT={setT} log={log} team={team} />}
-            {st.key === 'keep' && <KeepStop pick={pick} team={team} />}
+            {st.key === 'keep' && <KeepStop pick={pick} name={priceName(t)} team={team} />}
             {st.key === 'papers' && <PapersStop lead={lead.key} onRead={readPaper} />}
             {st.key === 'team' && <TeamStop team={team} log={log} />}
-            {st.key === 'ask' && <AskStop lead={lead.key} team={team} log={log} onRead={readPaper} live={live} />}
-            {st.key === 'start' && <StartStop pick={pick} team={team} onRead={readPaper} />}
+            {st.key === 'ask' && <AskStop lead={lead.key} about={several ? street(h) : null} team={team} log={log} onRead={readPaper} live={live} />}
+            {st.key === 'start' && <StartStop pick={pick} name={priceName(t)} team={team} onRead={readPaper} />}
             <Watched live={!!live} />
           </div>
         )}
@@ -163,7 +165,7 @@ export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; inde
   );
 }
 
-const Watched = ({ live }: { live: boolean }) => <p className="lx-foot"><Info size={14} aria-hidden="true" /> {live ? '' : 'Demo with invented homes. '}Westrom sees what you open here, so we can help when we talk.</p>;
+const Watched = ({ live }: { live: boolean }) => <p className="lx-foot"><Info size={14} aria-hidden="true" /> {live ? 'Westrom sees what you open here, so we can help when we talk.' : 'A demo with invented homes. Nothing you do here is sent: it stays in this browser.'}</p>;
 
 /* ---------------- Your home ---------------- */
 
@@ -278,9 +280,10 @@ function Near({ h, pick }: { h: LeadHome; pick: Speed }) {
   const marks = Array.from({ length: Math.round((x1 - x0) / every) + 1 }, (_, i) => x0 + i * every);
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
   const o = over === null ? null : dots[over];
-  const right = !!mine && x(mine) > W * 0.6;
-  // With no size for their home it is a line; its name goes to the end with no dot under it.
-  const crowded = dots.some((n) => x(across(n)!) < PAD.l + 170 && Math.abs(y(n.rentCents) - y(pick.rentCents) + 20) < 24);
+  // With no size for their home it is a line; its name goes where no other home is.
+  const me = { x: mine ? x(mine) : (PAD.l + W - PAD.r) / 2, y: y(pick.rentCents) }, reach = (W - PAD.r - PAD.l) / 2;
+  const spot = labelSpot(me, dots.map((n) => ({ x: x(across(n)!), y: y(n.rentCents) })), { l: PAD.l, r: W - PAD.r, t: 0, b: H - PAD.b },
+    mine ? undefined : [-14, 26].flatMap((dy) => [{ dx: -reach, dy, anchor: 'start' }, { dx: reach, dy, anchor: 'end' }, { dx: 0, dy, anchor: 'middle' }] as const));
   const drawn = dots.length >= 3;
   return (
     <figure className="lx-chart">
@@ -297,9 +300,9 @@ function Near({ h, pick }: { h: LeadHome; pick: Speed }) {
                 <circle cx={x(across(n)!)} cy={y(n.rentCents)} r={over === i ? 8 : 6} className="lx-dot" />
               </g>
             ))}
-            <g className="lx-you" style={{ transform: `translate(${mine ? x(mine) : crowded ? W - PAD.r : PAD.l}px, ${y(pick.rentCents)}px)` }}>
+            <g className="lx-you" style={{ transform: `translate(${me.x}px, ${me.y}px)` }}>
               {mine && <circle r={11} />}
-              <text x={!mine ? 0 : right ? -20 : 20} y={-14} textAnchor={right || (!mine && crowded) ? 'end' : 'start'}>Your home</text>
+              <text x={spot.dx} y={spot.dy} textAnchor={spot.anchor}>Your home</text>
             </g>
           </svg>
           {o && <span className="lx-tip" style={{ left: `${Math.min(74, Math.max(26, (x(across(o)!) / W) * 100))}%`, top: `${(y(o.rentCents) / H) * 100}%` }}><b>{money(o.rentCents)}</b> {[o.sqft && sqft(o.sqft), o.beds && beds(o.beds), byDays && `${o.days} days`].filter(Boolean).join(', ')}</span>}
@@ -322,7 +325,7 @@ function useStop() {
 }
 
 const REPAIR = 24_000;
-function KeepStop({ pick, team }: { pick: Speed; team: Person[] }) {
+function KeepStop({ pick, name, team }: { pick: Speed; name: string; team: Person[] }) {
   const to = useStop();
   const [repair, setRepair] = useState(false);
   const m = month(pick.rentCents, repair ? REPAIR : 0);
@@ -334,7 +337,7 @@ function KeepStop({ pick, team }: { pick: Speed; team: Person[] }) {
     <section>
       <p className="mx-answer-k">You keep, each month</p>
       <p className="mx-answer-big" key={m.keepCents}>{money(m.keepCents)}</p>
-      <p className="lx-muted">at {money(pick.rentCents)} rent, {repair ? `with a ${money(REPAIR)} repair` : 'with no repairs'}, before your own mortgage, taxes, insurance and HOA. Our fee is 10%, and at least {money(PLAN.minimumCents)} a month, also while the home is empty.</p>
+      <p className="lx-muted">at {money(pick.rentCents)} rent ({name}), {repair ? `with a ${money(REPAIR)} repair` : 'with no repairs'}, before your own mortgage, taxes, insurance and HOA. Our fee is 10%, and at least {money(PLAN.minimumCents)} a month, also while the home is empty.</p>
       <div className="mx-flow">
         <div className="mx-flow-row"><span className="mx-flow-k">Rent</span><div className="mx-flow-bar"><b>{money(m.inCents)}</b></div></div>
         <div className="mx-flow-row"><span className="mx-flow-k">Goes to</span>
@@ -423,16 +426,16 @@ function Proof({ source, onRead }: { source: Source[]; onRead: (p: Paper) => voi
   );
 }
 
-function AskStop({ lead, team, log, onRead, live }: { lead: string; team: Person[]; log: Log; onRead: (p: Paper) => void; live?: LiveLead }) {
+function AskStop({ lead, about, team, log, onRead, live }: { lead: string; /** Which home it is about, on a page with several. */ about: string | null; team: Person[]; log: Log; onRead: (p: Paper) => void; live?: LiveLead }) {
   const [params] = useSearchParams();
   const to = useStop();
   const [q, setQ] = useState(() => params.get('q') ?? '');
   const [topic, setTopic] = useState<Topic>('Money');
-  const [sent, setSent] = useState<{ to: string; text: string } | null>(null);
+  const [sent, setSent] = useState<AskSaid | null>(null);
   // Where the answer goes: the address they typed before in this browser, else the one we have for them.
   const hint = live?.emailHint ?? null;
   const [mine, setMine] = useState(() => (live ? myEmail(lead) : ''));
-  const [asking, setAsking] = useState(!!live && !hint && !mine);
+  const [asking, setAsking] = useState(!!live && !live.staff && !hint && !mine);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -452,16 +455,15 @@ function AskStop({ lead, team, log, onRead, live }: { lead: string; team: Person
   const send = async () => {
     if (busy) return;
     // A real question is written down by the API when it is sent; the demo only notes it here.
-    if (!live) { log({ kind: 'question', key: 'person', label: typed.slice(0, 160) }); setSent({ to: person.name, text: 'In this demo nothing is sent.' }); setQ(''); box.current?.focus(); return; }
+    if (!live) { log({ kind: 'question', key: 'person', label: typed.slice(0, 160) }); setSent({ done: true, head: `It would go to ${person.name}${about ? ` about ${about}` : ''}.`, text: 'In this demo nothing is sent.', call: false }); setQ(''); box.current?.focus(); return; }
     const own = asking ? email.trim() : mine;
     setBusy(true); setError(null);
     const r = await live.ask(TOPIC[who.key], typed, own || null);
     setBusy(false);
     if ('error' in r) { setError(r.error); if (r.code === 'email') setAsking(true); return; }
     if (own) { keepEmail(lead, own); setMine(own); setAsking(false); }
-    const there = r.emailHint ?? (own || hint);
     setQ('');
-    setSent({ to: r.to, text: r.test ? 'A test: it goes to you, not to the team.' : `${r.state === 'sent' ? '' : 'The email is slow right now; we keep trying. '}The answer comes to ${there ?? 'your email'}.` });
+    setSent(askSaid(r, r.emailHint ?? (own || hint), about));
     box.current?.focus();
   };
   const useOurs = () => { keepEmail(lead, ''); setMine(''); setEmail(''); setAsking(false); setError(null); };
@@ -481,7 +483,7 @@ function AskStop({ lead, team, log, onRead, live }: { lead: string; team: Person
         {q && <button type="button" onClick={() => { setQ(''); box.current?.focus(); }} aria-label="Clear"><X size={16} aria-hidden="true" /></button>}
       </form>
       <div aria-live="polite">
-        {sent && <p className="lx-sent"><Check size={18} aria-hidden="true" /><span><b>{live ? 'Sent to' : 'It would go to'} {sent.to}.</b> {sent.text}</span></p>}
+        {sent && <p className="lx-sent">{sent.done ? <Check size={18} aria-hidden="true" /> : <Clock size={18} aria-hidden="true" />}<span><b>{sent.head}</b> {sent.text}{sent.call && <> <a href={tel(officeOf(team))}>{officeOf(team)}</a>.</>}</span></p>}
       </div>
       {!typed && (
         <div className="mx-chipset lx-topics" role="radiogroup" aria-label="Topic" onKeyDown={arrows}>
@@ -492,10 +494,10 @@ function AskStop({ lead, team, log, onRead, live }: { lead: string; team: Person
       {typed.length > 1 && (
         <form ref={card} className="lx-person" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <Face who={who.key} photo={person.photo} />
-          <span><b>{found.length ? 'Not what you meant?' : 'That one needs a person.'}</b>{person.name}{person.title && `, ${person.title.replace(/^./, (c) => c.toLowerCase())},`} can answer it.</span>
+          <span><b>{found.length ? 'Not what you meant?' : 'That one needs a person.'}</b>{person.name}{person.title && `, ${person.title},`} can answer it.{about && <> It is about <strong>{about}</strong>.</>}</span>
           {live && !live.canSend ? <a className="mx-btn" href={tel(person.phone)}><Phone size={16} aria-hidden="true" /> {callWords(person, team)}</a> : (
             <>
-              {live && (asking ? (
+              {live?.staff ? <p className="lx-mail">You are staff, so this is a test: it comes to you.</p> : live && (asking ? (
                 <div className="lx-mail">
                   <label htmlFor="lx-email">Your email, for the answer</label>
                   <input id="lx-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
@@ -517,7 +519,7 @@ function AskStop({ lead, team, log, onRead, live }: { lead: string; team: Person
 
 /* ---------------- From yes to rented: a house that lights up floor by floor ---------------- */
 
-function StartStop({ pick, team, onRead }: { pick: Speed; team: Person[]; onRead: (p: Paper) => void }) {
+function StartStop({ pick, name, team, onRead }: { pick: Speed; name: string; team: Person[]; onRead: (p: Paper) => void }) {
   const steps = plan(pick.days);
   const [on, setOn] = useState(0);
   const s = steps[on];
@@ -540,7 +542,7 @@ function StartStop({ pick, team, onRead }: { pick: Speed; team: Person[]; onRead
         </div>
         {/* The same button all the way, so the focus stays on it. */}
         <button type="button" className={`mx-btn${last ? ' is-quiet' : ''}`} onClick={() => setOn(last ? 0 : on + 1)}>{last ? 'Back to the first step' : <>Next step <ArrowRight size={16} aria-hidden="true" /></>}</button>
-        <p className="lx-muted lx-small">An example. We think it takes about {pick.days} days to rent at the price you picked. How long the other steps take depends on your home.</p>
+        <p className="lx-muted lx-small">An example. We think it takes about {pick.days} days to rent at {name}. How long the other steps take depends on your home.</p>
       </div>
       <div className="lx-go">
         <a className="mx-btn" href={PAPERS[0].href} target="_blank" rel="noopener" onClick={() => onRead(PAPERS[0])}>Read the agreement <ArrowUpRight size={16} aria-hidden="true" /><span className="mx-sr">(opens in a new tab)</span></a>
