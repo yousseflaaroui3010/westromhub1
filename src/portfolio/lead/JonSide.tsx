@@ -5,6 +5,7 @@ import { reducedMotion } from '../ui';
 import { LeadCard } from './LeadCard';
 import { LEADS, findAddress, forget, openedBy, type Lead } from './lead';
 import './lead.css';
+import './desk.css';
 
 const STEPS = ['County record', 'Picture', 'Nearby rents', 'Page ready'];
 
@@ -69,7 +70,7 @@ function Maker({ onOpen }: { onOpen: (lead: string, index: number) => void }) {
           <ol>{STEPS.map((s, i) => <li key={s} className={i < making.step ? 'is-done' : i === making.step ? 'is-now' : ''}><i>{i < making.step && <Check size={13} strokeWidth={3} aria-hidden="true" />}</i>{s}</li>)}</ol>
         </div>
       ) : (
-        <p className="lx-try">{miss ? 'The demo knows three invented homes. Try ' : 'Try '}
+        <p className="lx-try"><span role="status">{miss ? 'The demo knows three invented homes. Try' : 'Try'}</span>
           {LEADS.flatMap((l) => l.homes).map((x) => <button key={x.home.id} type="button" onClick={() => { setQ(x.home.address); make(x.home.address); }}>{x.home.address}</button>)}
         </p>
       )}
