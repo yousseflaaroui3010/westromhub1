@@ -166,7 +166,7 @@ export const PORTFOLIOS: Portfolio[] = [
     shortName: 'Morgan',
     stage: 'owner',
     since: '2019',
-    manager: { name: 'Avery Collins', title: 'Your property manager', phone: '(817) 555-0142', email: 'avery@example.com' },
+    manager: { name: 'Heather', title: 'Assistant Property Manager', phone: '(817) 445-1108', email: 'info@westromgroup.com' },
     homes: [
       {
         id: 'h-412', address: '412 Larkspur Bend', city: 'Haslet', zip: '76052', county: 'Tarrant',
@@ -251,7 +251,7 @@ export const PORTFOLIOS: Portfolio[] = [
     shortName: 'Ramirez',
     stage: 'owner',
     since: '2022',
-    manager: { name: 'Avery Collins', title: 'Your property manager', phone: '(817) 555-0142', email: 'avery@example.com' },
+    manager: { name: 'Heather', title: 'Assistant Property Manager', phone: '(817) 445-1108', email: 'info@westromgroup.com' },
     homes: [
       {
         id: 'h-1100', address: '1100 Pecan Grove Ln', city: 'Denton', zip: '76201', county: 'Denton',
@@ -325,7 +325,7 @@ export const PORTFOLIOS: Portfolio[] = [
     shortName: 'Shah',
     stage: 'prospect',
     since: '2026',
-    manager: { name: 'Jon', title: 'Owner / Broker', phone: '(817) 555-0100', email: 'jon@example.com' },
+    manager: { name: 'Jon', title: 'Owner of Westrom Group', phone: '(817) 445-1108', email: 'info@westromgroup.com' },
     homes: [
       {
         id: 'h-lead', address: '1806 Prairie Rose Dr', city: 'Haslet', zip: '76052', county: 'Tarrant',

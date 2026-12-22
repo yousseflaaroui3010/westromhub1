@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Search, UserMinus } from 'lucide-react';
-import { pageOf, STAFF_PAGES } from './pages';
+import { leadToken, pageOf, STAFF_PAGES } from './pages';
 import { ROLE_LABEL, type Permission, type Role } from './access';
 import type { Home, Portfolio } from './data';
 import { Frame, type MenuItem } from './Frame';
@@ -24,8 +24,8 @@ import './map/map.css';
 type Me = { user: { email: string; name: string; staff: boolean } | null; portfolios?: { id: string; role: Role; name: string | null }[] };
 /** /portfolio/lead/<link> opens without signing in; everything else is for a signed-in owner or staff. */
 export default function RealPortfolio() {
-  const token = useLocation().pathname.match(/^\/portfolio\/lead\/([\w-]{22})\/?$/)?.[1];
-  return token ? <LeadPage token={token} /> : <SignedIn />;
+  const token = leadToken(useLocation().pathname);
+  return token !== undefined ? <LeadPage key={token} token={token} /> : <SignedIn />;
 }
 
 function SignedIn() {

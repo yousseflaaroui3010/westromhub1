@@ -21,6 +21,9 @@
 html.mx-lock, html.mx-lock body { overflow: hidden; }
 .mx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pf-root:has(.mx-area) > .pf-dock { display: none; }
+/* Over everything, sheets and papers too: a possible client must never take these numbers for real ones. */
+.pf-root > .mx-sample { position: fixed; z-index: 310; left: 50%; top: max(16px, env(safe-area-inset-top, 0px)); translate: -50% 0; padding: 10px 18px; border-radius: 999px; background: #fff4d6; border: 1px solid #d9b65c; color: #16171a; font-size: 14px; font-weight: 700; white-space: nowrap; pointer-events: none; box-shadow: 0 12px 30px -14px rgba(15, 20, 30, 0.5); }
+@media (max-width: 760px) { .pf-root > .mx-sample { left: auto; right: 12px; translate: none; padding: 10px 13px; font-size: 13px; } }
 
 /* ---------------- Hub ---------------- */
 

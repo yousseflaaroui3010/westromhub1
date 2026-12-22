@@ -36,6 +36,8 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
   const t = totals(m.lines);
   const check = addsUp(m);
   const both = m.sources.length > 1;
+  // Shown to a possible client: no systems of ours, and nobody to call about invented numbers.
+  const sample = !portfolio.real && m.sources.includes('Sample');
   const payout = m.lines.filter((l) => l.kind === 'payout' && l.sign < 0).at(-1);
   // Lines are missing and none is a payout: we do not know, so we do not say $0.
   const unknownPay = !!m.partial && !payout;
@@ -75,7 +77,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
               {picker && (
                 <div className="mx-month-menu" role="listbox" aria-label="Choose a month">
                   {book.map((b, i) => (
-                    <button key={b.month} role="option" aria-selected={i === idx} className={`${i === idx ? 'is-on' : ''}${b.month === HANDOVER ? ' is-handover' : ''}`} onClick={() => goMonth(i)}>
+                    <button key={b.month} role="option" aria-selected={i === idx} className={`${i === idx ? 'is-on' : ''}${!sample && b.month === HANDOVER ? ' is-handover' : ''}`} onClick={() => goMonth(i)}>
                       {fmtMonth(b.month)} <small>{fmtDate(b.month, { year: 'numeric' })}</small>
                       <span className="mx-srcs">{b.sources.map((x) => <i key={x} className={`mx-src is-${x.toLowerCase()}`}>{SHORT[x]}</i>)}</span>
                     </button>
@@ -119,7 +121,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
             </p>
           )}
 
-          {!portfolio.real && m.month === HANDOVER && prevMonth && (
+          {!portfolio.real && !sample && m.month === HANDOVER && prevMonth && (
             <button type="button" className="mx-handover" onClick={() => setCompare(true)}>
               <span className="mx-handover-systems"><i className="is-propertyware">Propertyware</i><ArrowRight size={14} aria-hidden="true" /><i className="is-rentvine">Rentvine</i></span>
               <span className="mx-handover-text">
@@ -165,9 +167,9 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
 
           <div className="mx-money-foot">
             <button type="button" className="mx-btn" onClick={() => setPrint(true)}><Printer size={16} aria-hidden="true" /> Proof pack (PDF)</button>
-            <a className="mx-ask" href={`tel:${portfolio.manager.phone.replace(/[^\d+]/g, '')}`}>
+            {!sample && <a className="mx-ask" href={`tel:${portfolio.manager.phone.replace(/[^\d+]/g, '')}`}>
               <Phone size={15} aria-hidden="true" /> Something look wrong? Call {portfolio.manager.name.split(' ')[0]}, {portfolio.manager.phone}
-            </a>
+            </a>}
           </div>
         </>
       )}

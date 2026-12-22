@@ -117,3 +117,12 @@ describe('days', () => {
     expect(clock({})).toBe(TODAY);
   });
 });
+
+describe('the sample a possible client sees', () => {
+  it('has the same numbers and names no system of ours', () => {
+    const [plain, sample] = [bookFor(owners[0]), bookFor(owners[0], true)];
+    expect(sample.map((m) => totals(m.lines).paidCents)).toEqual(plain.map((m) => totals(m.lines).paidCents));
+    expect(sample.every((m) => m.sources.join() === 'Sample')).toBe(true);
+    expect(JSON.stringify(sample)).not.toMatch(/propertyware|rentvine|PW-/i);
+  });
+});

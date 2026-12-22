@@ -141,7 +141,9 @@
 .lx-person > span, .lx-sent > span { flex: 1; }
 .lx-person b, .lx-sent b { display: block; font-size: 17px; color: var(--ink); }
 .lx-person .mx-face { width: 64px; height: 64px; }
+.lx-person strong { color: var(--ink); font-weight: 650; }
 .lx-sent { background: var(--mx-rv-bg); }
+.lx-sent a { color: var(--ink); font-weight: 650; white-space: nowrap; }
 .lx-sent svg { flex: none; color: var(--mx-rv); }
 .lx .mx-ask { margin-top: 26px; min-height: 44px; }
 
