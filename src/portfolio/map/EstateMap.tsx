@@ -130,7 +130,6 @@ export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
                   className={`mx-station${isNew ? ' is-new' : ''}${wasSeen ? ' is-seen' : ''}${justSeen === s.key ? ' is-just-seen' : ''}`}
                   data-station={s.key}
                   onClick={(e) => onOpen(s.key, e.currentTarget)}
-                  aria-label={`${s.name}: ${s.status}${isNew ? (facts.counts === false ? ', not opened yet' : `, ${s.news} new`) : ''}`}
                 >
                   <span className="mx-medal">
                     {s.progress !== undefined && (
@@ -140,11 +139,12 @@ export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
                       </svg>
                     )}
                     <span className="mx-medal-face"><StationArt k={s.key} hue={s.hue} /></span>
-                    {isNew && facts.counts !== false && <b className="mx-badge">{s.news > 9 ? '9+' : s.news}</b>}
+                    {isNew && facts.counts !== false && <b className="mx-badge" aria-hidden="true">{s.news > 9 ? '9+' : s.news}</b>}
                     {wasSeen && <b className="mx-check"><Check size={12} strokeWidth={3} aria-hidden="true" /></b>}
                   </span>
                   <span className="mx-station-name">{s.name}</span>
                   <span className="mx-station-status">{s.status}</span>
+                  {isNew && <span className="mx-sr">{facts.counts === false ? 'not opened yet' : `${s.news} new`}</span>}
                 </button>
               </li>
             );

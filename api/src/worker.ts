@@ -90,7 +90,7 @@ async function main() {
       do {
         wake = false;
         await deliverDue(store, up);
-        // Owners' questions the API could not send at once.
+        // Owners' and leads' questions the API could not send at once.
         await sendDueQuestions(sql, askSender);
       } while (wake);
     } catch (err) {

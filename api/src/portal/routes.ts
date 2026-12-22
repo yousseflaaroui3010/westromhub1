@@ -28,7 +28,8 @@ import type { StreetView } from './streetview';
 import type { County } from './county';
 import { connector } from './connector';
 import { mountLeads } from './leads';
-import { askNow, isTopic, teamOf, type QuestionSender } from './ask';
+import { askNow, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
+import { photoOf } from './photos';
 import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
 /** Rentvine object type of a bill (its attached invoices are listed under it). */
@@ -638,6 +639,9 @@ export function portalRoutes(deps: PortalDeps) {
     }
   });
 
+  // `usual`: who answers when nobody covers for them.
+  const forStaff = (m: TeamMember) => { const d = DEFAULT_TEAM.find((x) => x.topic === m.topic)!; return { ...m, photo: photoOf(m.email), ccPhoto: photoOf(m.cc), usual: d.email === m.email ? null : d.name }; };
+
   // ── Who to ask, and asking them ─────────────────────────────────────────
   app.get('/portfolios/:id/team', async (c) => {
     const user = c.get('user');
@@ -645,13 +649,13 @@ export function portalRoutes(deps: PortalDeps) {
     if (!user) return apiError(c, 401, 'signed_out', 'Please sign in.');
     if (!idOk(id) || !(await roleOn(user, id))) return apiError(c, 403, 'not_yours', 'This portfolio is not on your account.');
     const team = await teamOf(sql);
-    const mine = await sql<{ topic: string; at: Date; text: string; to: string; status: string }[]>`
-      SELECT topic, created_at AS at, mail->>'text' AS text, mail->'to'->>'name' AS "to", status FROM portal_question
+    const mine = await sql<{ topic: string; at: Date; text: string; to: string; status: string; sent_at: Date | null }[]>`
+      SELECT topic, created_at AS at, mail->>'text' AS text, mail->'to'->>'name' AS "to", status, sent_at FROM portal_question
       WHERE portfolio_id = ${id} AND user_id = ${user.id} ORDER BY created_at DESC LIMIT 5`;
     return c.json({
       // Who else gets a copy is for staff, who can change it.
-      team: team.map(({ cc, ...m }) => (user.staff ? { ...m, cc } : m)),
-      sent: mine.map((q) => ({ topic: q.topic, at: q.at, text: q.text, to: q.to, sent: q.status !== 'pending' && q.status !== 'dead' })),
+      team: team.map((m) => (user.staff ? forStaff(m) : { topic: m.topic, label: m.label, about: m.about, name: m.name, title: m.title, email: m.email, phone: m.phone, photo: photoOf(m.email) })),
+      sent: mine.map((q) => ({ topic: q.topic, at: q.at, text: q.text, to: q.to, state: stateOf(q) })),
       canSend: !!deps.sendQuestion,
     });
   });
@@ -687,18 +691,39 @@ export function portalRoutes(deps: PortalDeps) {
     return c.json({ ok: true, state, to: test ? user.name : member.name, test });
   });
 
-  // Staff change who answers a topic (someone is on leave). Only Westrom addresses: owners' questions never leave.
+  // Staff only, for every owner and lead at once: who answers what, and the questions nobody got.
+  const staffOnly = (c: Context<Env>) => { const u = c.get('user'); return !u ? apiError(c, 401, 'signed_out', 'Please sign in.') : u.staff ? null : apiError(c, 403, 'forbidden', 'Not allowed.'); };
+  app.get('/team', async (c) => {
+    const no = staffOnly(c); if (no) return no;
+    const [team, stuck] = await Promise.all([teamOf(sql), stuckQuestions(sql)]);
+    return c.json({ team: team.map(forStaff), stuck });
+  });
+
+  // A person called them: the question stops waiting.
+  app.post('/team/called', async (c) => {
+    const no = staffOnly(c); if (no) return no;
+    const id = (await json(c))?.id;
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id) || !(await closeQuestion(sql, id))) return apiError(c, 404, 'not_found', 'It is not waiting any more.');
+    await audit(c, 'question_called', c.get('user')!.id, null, id);
+    return c.json({ ok: true });
+  });
+
+  // Staff change who answers a topic (someone is on leave), or give it back. Only Westrom addresses: questions never leave.
   app.post('/team', async (c) => {
-    const user = c.get('user');
-    if (!user) return apiError(c, 401, 'signed_out', 'Please sign in.');
-    if (!user.staff) return apiError(c, 403, 'forbidden', 'Not allowed.');
+    const no = staffOnly(c); if (no) return no;
+    const user = c.get('user')!;
     const b = await json(c);
+    if (isTopic(b?.topic) && b.usual === true) {
+      await sql`DELETE FROM portal_team WHERE topic = ${b.topic}`;
+      await audit(c, 'team_changed', user.id, null, `${b.topic}: usual`);
+      return c.json({ ok: true });
+    }
     const word = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
     const email = normEmail(b?.email);
     const cc = word(b?.cc, 254) ? normEmail(b?.cc) : null;
     const name = word(b?.name, 60), title = word(b?.title, 80), phone = word(b?.phone, 30);
     if (!isTopic(b?.topic) || !name || !title || !/^[\d ()+.x-]{7,30}$/i.test(phone)) return apiError(c, 400, 'invalid', 'Fill in the name, the title and the phone.');
-    if (!email || !isStaff(email) || (word(b?.cc, 254) && (!cc || !isStaff(cc)))) return apiError(c, 400, 'invalid', 'Use a Westrom Group email.');
+    if (!ourMailbox(email) || (word(b?.cc, 254) && !ourMailbox(cc))) return apiError(c, 400, 'invalid', 'Use a Westrom Group email.');
     await sql`INSERT INTO portal_team (topic, name, title, email, cc, phone, updated_by, updated_at) VALUES (${b.topic}, ${name}, ${title}, ${email}, ${cc}, ${phone}, ${user.id}, now())
               ON CONFLICT (topic) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, email = EXCLUDED.email, cc = EXCLUDED.cc, phone = EXCLUDED.phone, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     await audit(c, 'team_changed', user.id, null, `${b.topic}: ${email}`);

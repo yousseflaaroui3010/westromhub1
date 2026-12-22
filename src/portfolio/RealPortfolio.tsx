@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Search, UserMinus } from 'lucide-react';
+import { pageOf, STAFF_PAGES } from './pages';
 import { ROLE_LABEL, type Permission, type Role } from './access';
 import type { Home, Portfolio } from './data';
 import { Frame, type MenuItem } from './Frame';
@@ -12,6 +13,7 @@ import LeadPage from './lead/LeadPage';
 import { LeadsDesk } from './lead/LeadsDesk';
 import { ConnectClaude } from './ConnectClaude';
 import { Experience } from './map/Experience';
+import { StaffTeam, type StaffTeamAnswer } from './map/StaffTeam';
 import type { AskApi, Sent, TeamAnswer } from './map/TeamArea';
 import './map/map.css';
 
@@ -38,29 +40,33 @@ function SignedIn() {
     return () => { alive = false; };
   }, [nonce]);
 
-  const path = location.pathname.replace(/\/+$/, '');
-  const id = path.match(/^\/portfolio\/(\d{1,12})$/)?.[1];
+  const { page, id } = pageOf(location.pathname);
+  const path = location.pathname;
+  // Every page of ours keeps its address, query and all, while its visitor signs in.
   // Old links from the first version (/portfolio/setup, /portfolio/invite) and anything else land on sign-in.
-  const desk = path === '/portfolio/leads', connect = path === '/portfolio/connect';
-  useEffect(() => { if (path !== '/portfolio' && !id && !desk && !connect) navigate('/portfolio', { replace: true }); }, [path, id, desk, connect, navigate]);
+  useEffect(() => { if (!page) navigate('/portfolio', { replace: true }); }, [page, navigate]);
 
   useEffect(() => { document.title = 'Owner portfolio · Westrom Group'; }, [path]);
 
   if (!me) return <Frame label="Owner portfolio"><Waiting title={<>One moment.</>} /></Frame>;
-  if (!me.user) return <SignIn onDone={reload} />;
+  if (!me.user) return <SignIn onDone={reload} staffPage={STAFF_PAGES.has(page)} />;
 
   const signOut = async () => { await call('/logout', {}); setMe({ user: null }); navigate('/portfolio'); };
   const who = { name: me.user.name, role: me.user.staff ? 'Westrom Group staff' : undefined };
 
-  if (connect) return <ConnectClaude who={who} staff={me.user.staff} menu={[...(me.user.staff ? [{ label: 'Leads', onClick: () => navigate('/portfolio/leads') }] : []), { label: 'Sign out', onClick: signOut, quiet: true }]} />;
-  if (desk && me.user.staff) return <LeadsDesk who={who} menu={[{ label: 'All portfolios', onClick: () => navigate('/portfolio') }, { label: 'Use it from Claude', onClick: () => navigate('/portfolio/connect') }, { label: 'Sign out', onClick: signOut, quiet: true }]} />;
+  if (STAFF_PAGES.has(page) && !me.user.staff) return <StaffOnly who={who} email={me.user.email} onHome={() => navigate('/portfolio')} onSignOut={signOut} onSwitch={async () => { await call('/logout', {}); setMe({ user: null }); }} />;
+  const go = (label: string, to: string): MenuItem => ({ label, onClick: () => navigate(to) });
+  const out: MenuItem = { label: 'Sign out', onClick: signOut, quiet: true };
+  if (page === 'connect') return <ConnectClaude who={who} staff menu={[go('Leads', '/portfolio/leads'), out]} />;
+  if (page === 'leads') return <LeadsDesk who={who} menu={[go('All portfolios', '/portfolio'), go('Who answers', '/portfolio/team'), go('Use it from Claude', '/portfolio/connect'), out]} />;
+  if (page === 'team') return <StaffTeam who={who} menu={[go('All portfolios', '/portfolio'), go('Leads', '/portfolio/leads'), out]} />;
   if (id) return <PortfolioPage id={id} me={me} who={who} onSignOut={signOut} />;
   if (me.user.staff) return <StaffPicker who={who} onSignOut={signOut} />;
   const mine = me.portfolios ?? [];
   if (mine.length === 1) { navigate(`/portfolio/${mine[0].id}`, { replace: true }); return null; }
   return (
     <Frame label="Owner portfolio" who={who} menu={[{ label: 'Sign out', onClick: signOut }]}>
-      <section className="pf-chapter pf-picker" data-tone="paper">
+      <main className="pf-chapter pf-picker" data-tone="paper">
         <Reveal className="pf-chapter-in">
           <p className="pf-kicker">Your portfolios</p>
           <h1 className="pf-title">Welcome back, <em>{me.user.name.split(' ')[0]}.</em></h1>
@@ -72,7 +78,22 @@ function SignedIn() {
                 </a></li>
               ))}</ul>}
         </Reveal>
-      </section>
+      </main>
+    </Frame>
+  );
+}
+
+/** A staff page, opened by someone who is not staff: say so, instead of sending them elsewhere without a word. */
+function StaffOnly({ who, email, onHome, onSignOut, onSwitch }: { who: { name: string }; email: string; onHome: () => void; onSignOut: () => void; onSwitch: () => void }) {
+  return (
+    <Frame label="Owner portfolio" who={who} menu={[{ label: 'Sign out', onClick: onSignOut, quiet: true }]}>
+      <main className="pf-denied" data-tone="paper" id="top">
+        <p className="pf-kicker">For Westrom Group staff</p>
+        <h1 className="pf-title">This page is <em>for our team.</em></h1>
+        <p className="pf-lede">You are signed in as {email}. Your homes, your money and your papers are on your own page.</p>
+        <button type="button" className="pf-btn is-red" onClick={onHome}>Go to my page</button>
+        <p className="pf-auth-note">Work at Westrom Group? <button type="button" className="pf-link" onClick={onSwitch}>Sign in with your Westrom email</button></p>
+      </main>
     </Frame>
   );
 }
@@ -82,7 +103,7 @@ function SignedIn() {
 function AuthLayout({ kicker, title, children }: { kicker: string; title: ReactNode; children: ReactNode }) {
   return (
     <Frame label="Owner portfolio">
-      <section className="pf-auth" data-tone="paper" id="top">
+      <main className="pf-auth" data-tone="paper" id="top">
         <div className="pf-auth-art">
           <BlobReveal
             className="pf-arch" intro label="Move over the house"
@@ -95,7 +116,7 @@ function AuthLayout({ kicker, title, children }: { kicker: string; title: ReactN
           <h1 className="pf-title">{title}</h1>
           {children}
         </div>
-      </section>
+      </main>
     </Frame>
   );
 }
@@ -109,7 +130,7 @@ function Field({ id, label, ...rest }: { id: string; label: string } & React.Inp
   );
 }
 
-function SignIn({ onDone }: { onDone: () => void }) {
+function SignIn({ onDone, staffPage }: { onDone: () => void; staffPage: boolean }) {
   const [email, setEmail] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
@@ -154,24 +175,24 @@ function SignIn({ onDone }: { onDone: () => void }) {
     );
   }
   return (
-    <AuthLayout kicker="Westrom Group · Owner portfolio" title={<>Your homes, <em>one email away.</em></>}>
+    <AuthLayout kicker={staffPage ? 'Westrom Group staff' : 'Westrom Group · Owner portfolio'} title={staffPage ? <>Sign in, <em>and carry on.</em></> : <>Your homes, <em>one email away.</em></>}>
       <form className="pf-form" onSubmit={start}>
         <Field id="email" label="Your email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
         {error && <p className="pf-alert" role="alert">{error}</p>}
         <button className="pf-btn is-red" disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
       </form>
-      <p className="pf-auth-note">Use the email Westrom Group has for you. We send a 6-digit code; there is no password to remember.</p>
+      <p className="pf-auth-note">{staffPage ? 'Use your Westrom email. You come back to the page you opened.' : 'Use the email Westrom Group has for you.'} We send a 6-digit code; there is no password to remember.</p>
     </AuthLayout>
   );
 }
 
 function Waiting({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
-    <section className="pf-waiting" data-tone="paper" id="top">
+    <main className="pf-waiting" data-tone="paper" id="top">
       <span className="pf-waiting-line" aria-hidden />
       <h1 className="pf-title">{title}</h1>
       {children}
-    </section>
+    </main>
   );
 }
 
@@ -186,6 +207,10 @@ function StaffPicker({ who, onSignOut }: { who: { name: string; role?: string };
   const [q, setQ] = useState('');
   // For a demo: owners whose homes have their real picture in Rentvine come first, and only they show by default.
   const [pictured, setPictured] = useState(true);
+  // A question that reached nobody is everyone's business: it shows where staff start.
+  const [stuck, setStuck] = useState(0);
+  useEffect(() => { void call<StaffTeamAnswer>('/team').then((r) => { if (r.ok) setStuck(r.data.stuck.length); }); }, []);
+  const link = (to: string) => ({ href: to, onClick: (e: MouseEvent) => { e.preventDefault(); navigate(to); } });
   useEffect(() => {
     let stop = false;
     let timer = 0;
@@ -205,12 +230,13 @@ function StaffPicker({ who, onSignOut }: { who: { name: string; role?: string };
     .filter((p) => !q || `${p.name} ${p.cities.join(' ')}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (b.photos ?? 0) / b.homes - (a.photos ?? 0) / a.homes || (b.photos ?? 0) - (a.photos ?? 0) || a.name.localeCompare(b.name));
   return (
-    <Frame label="Owner portfolio" who={who} menu={[{ label: 'Leads', onClick: () => navigate('/portfolio/leads') }, { label: 'Sign out', onClick: onSignOut, quiet: true }]} watchKey={String(cat?.portfolios.length)}>
-      <section className="pf-chapter pf-picker" data-tone="paper" id="top">
+    <Frame label="Owner portfolio" who={who} menu={[{ label: 'Leads', onClick: () => navigate('/portfolio/leads') }, { label: 'Who answers', onClick: () => navigate('/portfolio/team') }, { label: 'Sign out', onClick: onSignOut, quiet: true }]} watchKey={String(cat?.portfolios.length)}>
+      <main className="pf-chapter pf-picker" data-tone="paper" id="top">
         <Reveal className="pf-chapter-in">
           <p className="pf-kicker">Westrom Group staff</p>
           <h1 className="pf-title">Every portfolio, <em>one search away.</em></h1>
-          <p className="pf-lede"><a href="/portfolio/leads" onClick={(e) => { e.preventDefault(); navigate('/portfolio/leads'); }}>Make a page for a new lead</a></p>
+          {stuck > 0 && <p className="pf-alert" role="status"><a {...link('/portfolio/team')}>{stuck === 1 ? 'One question reached nobody. Please answer it.' : `${stuck} questions reached nobody. Please answer them.`}</a></p>}
+          <p className="pf-staff-links"><a {...link('/portfolio/leads')}>Make a page for a new lead</a><a {...link('/portfolio/team')}>Someone away? Choose who answers</a></p>
           {error && <p className="pf-alert" role="alert">{error}</p>}
           {!cat || cat.state !== 'ready' ? (
             <p className="pf-lede">Reading the portfolio list from Rentvine. The first time takes a minute or two; after that it is kept for six hours.</p>
@@ -236,7 +262,7 @@ function StaffPicker({ who, onSignOut }: { who: { name: string; role?: string };
             </>
           )}
         </Reveal>
-      </section>
+      </main>
     </Frame>
   );
 }
@@ -300,6 +326,7 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
       ? { label: 'Back to the staff view', onClick: () => { setPreview(null); window.scrollTo({ top: 0 }); }, quiet: true }
       : { label: 'See it as the owner sees it', onClick: () => { setOwnerFirst(p?.contacts?.[0]?.name.split(' ')[0] ?? ''); setPreview('owner'); window.scrollTo({ top: 0 }); }, quiet: true });
     menu.push({ label: 'All portfolios', onClick: () => navigate('/portfolio'), quiet: true });
+    menu.push({ label: 'Who answers', onClick: () => navigate('/portfolio/team'), quiet: true });
     menu.push({ label: 'Refresh from Rentvine', onClick: async () => { await call(`/portfolios/${id}/refresh`, {}); setTick((t) => t + 1); }, quiet: true });
   } else if ((me.portfolios ?? []).length > 1) {
     menu.push({ label: 'My portfolios', onClick: () => navigate('/portfolio'), quiet: true });

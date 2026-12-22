@@ -88,7 +88,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
                 <h3 className="mx-home-view-addr">{turning.address}</h3>
                 <p className="mx-home-view-sub">{floorOf(turning, today) === 'moveout' ? 'Tenant moving out' : 'Between tenants'} · {floorName(floorOf(turning, today))}</p>
               </div>
-              <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.melds })} today={today} /></div>
+              <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined })} today={today} /></div>
             </>
           )}
           {st.key === 'repairs' && <RepairsArea portfolio={portfolio} />}

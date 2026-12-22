@@ -75,7 +75,7 @@ export function ResourcesArea({ portfolio }: { portfolio: Portfolio }) {
 
       <section className="mx-res-sec" aria-labelledby="res-taxes">
         <p className="mx-answer-k">Property taxes</p>
-        <h3 className="mx-res-h" id="res-taxes">Who to contact</h3>
+        <h3 className="mx-res-h" id="res-taxes">Who to contact about taxes</h3>
         <div className="mx-res-grid">
           <article className="mx-res-card">
             <p className="mx-paper-k">{mine.length ? `Your ${mine.length === 1 ? 'county' : 'counties'}` : 'Your appraisal district'}</p>
@@ -127,7 +127,7 @@ export function ResourcesArea({ portfolio }: { portfolio: Portfolio }) {
 
       <section className="mx-res-sec" aria-labelledby="res-insurance">
         <p className="mx-answer-k">Insurance</p>
-        <h3 className="mx-res-h" id="res-insurance">Who to contact</h3>
+        <h3 className="mx-res-h" id="res-insurance">Who to contact about insurance</h3>
         <p className="mx-res-lede">
           A good time to shop your policy is a few weeks before it renews. Send a broker your current declarations page and
           ask if they can beat it.

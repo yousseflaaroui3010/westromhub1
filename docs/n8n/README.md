@@ -24,15 +24,59 @@ To import it again elsewhere:
 Executions that succeed are not saved (`saveDataSuccessExecution: none`), so
 codes do not sit in n8n's execution history.
 
-# n8n: owner question (WF-6)
+# n8n: a question from an owner or a lead (WF-6)
 
-On the owner page, "Who to ask" sends a question to the person who answers it
-(`api/src/portal/ask.ts`). `wf6-owner-question.json` emails it with Brevo: to
-@westromgroup.com only, with the owner as Reply-To.
+"Who to ask" on the owner page, and the questions on a lead's page, go to the
+person who answers them (`api/src/portal/ask.ts`). `wf6-owner-question.json`
+emails each one with Brevo: to @westromgroup.com only, with the asker as
+Reply-To. `who: "lead"` makes it a "New lead" email whose button opens the lead
+desk; `link` may only be a path on https://wgcassetguide.com.
 
 The API calls `N8N_LEAD_WEBHOOK_BASE + /portal-question` with `X-WGC-Gateway`.
-Import it like WF-5 (same credential, same hook id in the path). To check an
-installation without sending anything, post a full question with `"check": true`.
+To check an installation without sending anything, post a full question (a UUID
+as `id`) with `"check": true`.
 
-A question that cannot be sent is kept in `portal_question` and retried by the
-worker; `/api/leads/health` turns red after 90 minutes (`questionsStuck`).
+## Once, not twice
+
+A slow answer used to mean a second email: the API gave up after 12 seconds,
+while Brevo had 15 to answer. Now:
+
+- **One id, one email.** The question's id goes to Brevo as its idempotency
+  key: in the JSON body, `"headers": { "idempotencyKey": "<uuid>" }` (not an HTTP
+  header). Brevo sends one email per key for 30 minutes and answers a repeat
+  with 400 `duplicate_parameter`, which the node "Sent, now or before?" counts as
+  sent. Source: https://developers.brevo.com/docs/heterogenous-versions-batch-emails
+  (its example is this same `POST /v3/smtp/email`).
+- **Every next try is inside those 30 minutes** (at most 20 minutes apart).
+- **Nobody tries while another still is.** Brevo has 15 s, the whole workflow
+  30 s (`executionTimeout`), the API waits 45 s, and a question is leased to one
+  sender for 120 s. A test reads these numbers from the JSON and the code.
+
+Not used, on purpose: the Remove Duplicates node notes an id when it first sees
+it, so a question whose first try failed would be dropped as "seen"; and n8n's
+own docs call workflow static data experimental.
+
+## Installing a change
+
+Import it like WF-5 (same credential, same hook id in the path), or `PUT` its
+`name`, `nodes`, `connections` and `settings` to `/api/v1/workflows/{id}`. First
+copy the `credentials` of the live **POST /portal-question** node into the file
+you send: here the credential's id is empty, because it belongs to one n8n.
+
+The new workflow works with the old API and the old workflow with the new API,
+so the order does not matter. After it is live, post the same test question
+twice (`"test": true`, to yourself, same `id`): both answers must say
+`{"ok": true}` and one email must arrive.
+
+## When it cannot be sent
+
+A question that cannot be sent is kept in `portal_question` and tried again by
+the worker for about a day. `/api/leads/health` turns red after 90 minutes
+(`questionsStuck`, owners' and leads' questions alike) and the uptime monitor
+tells a person. Staff see the question itself on `/portfolio/team`, with who
+asked; "I called them" closes it. The owner sees "Not sent. Please call".
+
+An address can bounce after Brevo accepted it, and we are not told. So every
+question has two readers: the person who answers, and whoever is in copy; when
+nobody is, the front desk. The exceptions are an owner's word to Jon, which may
+be about the desk, and questions that go to the front desk itself.

@@ -21,7 +21,7 @@ type MilestoneState = 'done' | 'now' | 'next';
 export interface Milestone {
   floor: FloorKey;
   title: string;
-  /** Done/now: the day it happened. Next: the expected day, shown as "about". */
+  /** Done/now: the day it happened. Next: the day on record (the sample home's are expected days, shown as "about"). */
   date?: string;
   state: MilestoneState;
   note?: string;
@@ -140,8 +140,8 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
         <p className="pf-kicker">Your home's story</p>
         <h2 className="pf-title">{story.address}, <em>floor by floor</em>.</h2>
         <p className="pf-lede">
-          Every home goes through the same floors. The lit one is where yours is today. Tap a floor to see what was done,
-          when, and what comes next.
+          Every home goes through the same floors. The lit one is where yours is today. Tap a floor to see what
+          happened there, and when.
         </p>
 
         {fresh.length > 0 && (
@@ -172,7 +172,7 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
                   <span className="pf-floor-label">
                     <span className="pf-floor-name">{f.name}</span>
                     <span className="pf-floor-sub">
-                      {state === 'done' ? (total ? <><Check size={12} aria-hidden="true" /> Done</> : 'Nothing on record') : state === 'now' ? `Now · step ${Math.min(total, count + 1)} of ${total}` : 'Coming up'}
+                      {state === 'done' ? (count ? <><Check size={12} aria-hidden="true" /> Done</> : total ? 'On record' : 'Nothing on record') : state === 'now' ? `Now · step ${Math.min(total, count + 1)} of ${total}` : 'Coming up'}
                     </span>
                   </span>
                 </button>
@@ -196,9 +196,10 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
                 </div>
                 {story.backToEarning && (
                   <div>
-                    <p className="pf-kicker">Back to earning</p>
-                    <p className="pf-story-big">about {fmtDate(story.backToEarning, { month: 'short', day: 'numeric' })}</p>
-                    <p className="pf-muted">Rent paused for {day} days so far{lostCents > 0 && <> (≈ {money(lostCents)})</>}</p>
+                    {/* A real home: the next lease's own date. Whether rent stopped the day the tenant left is not on record. */}
+                    <p className="pf-kicker">{typical ? 'Back to earning' : 'Next lease'}</p>
+                    <p className="pf-story-big">{typical ? 'about ' : ''}{fmtDate(story.backToEarning, { month: 'short', day: 'numeric' })}</p>
+                    {typical && <p className="pf-muted">Rent paused for {day} days so far{lostCents > 0 && <> (≈ {money(lostCents)})</>}</p>}
                   </div>
                 )}
               </div>
@@ -208,22 +209,22 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
             <p className="pf-muted">{meta.blurb}</p>
 
             <ol className="pf-steps">
-              {shown.map((m) => (
-                <li key={m.title} className={`pf-step is-${m.state}`}>
+              {shown.map((m, i) => (
+                <li key={i} className={`pf-step is-${m.state}`}>
                   <span className="pf-step-dot" aria-hidden="true">{m.state === 'done' && <Check size={11} />}</span>
                   <div className="pf-step-body">
                     <p className="pf-step-head">
                       <span className="pf-step-title">{m.title}</span>
                       {isNew(m) && <span className="pf-pill">New</span>}
                       <span className="pf-step-date">
-                        {m.date ? `${m.state === 'next' ? 'about ' : ''}${fmtDate(m.date, { month: 'short', day: 'numeric' })}` : m.state === 'next' ? 'to come' : ''}
+                        {m.date ? `${m.state === 'next' && typical ? 'about ' : ''}${fmtDate(m.date, { month: 'short', day: 'numeric', ...(m.date.startsWith(String(today.getFullYear())) ? {} : { year: 'numeric' }) })}` : m.state === 'next' ? 'to come' : ''}
                       </span>
                     </p>
                     {m.note && <p className="pf-step-note">{m.note}</p>}
                     {m.proof && (
-                      <a className="pf-step-proof" href={m.proof.href ?? '#papers'}>
-                        <FileText size={14} aria-hidden="true" /> {m.proof.label}
-                      </a>
+                      m.proof.href
+                        ? <a className="pf-step-proof" href={m.proof.href}><FileText size={14} aria-hidden="true" /> {m.proof.label}</a>
+                        : <span className="pf-step-proof"><FileText size={14} aria-hidden="true" /> {m.proof.label}</span>
                     )}
                     {m.details && (
                       <div className="pf-step-details">

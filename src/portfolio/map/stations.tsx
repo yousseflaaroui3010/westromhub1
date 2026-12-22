@@ -34,6 +34,9 @@ export const HUES: Record<StationKey, string> = {
   rent: '#b4532f', keep: '#2f7a55', team: '#8a3f5c', ask: '#2f6f6a', start: '#c38b2c',
 };
 
+/** Behind white words an amber station turns bronze: white on amber cannot be read. */
+export const HEAD_HUES: Partial<Record<StationKey, string>> = { story: '#8a5f14', start: '#8a5f14' };
+
 export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number | null): Station[] {
   const units = p.homes.flatMap((h) => h.units);
   const rented = units.filter((u) => u.status === 'occupied' || u.status === 'renewal').length;
@@ -46,7 +49,7 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
   const papers = p.homes.reduce((n, h) => n + (h.files?.filter((f) => f.date).length ?? 0), 0);
   const next = [...p.keyDates].filter((k) => daysFrom(k.date, today) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
   const demoTurn = !p.real && turning?.address === DEMO_STORY.address;
-  const turnStory = turning ? storyFor(turning, today, !!p.real, { melds: p.care?.melds }) : null;
+  const turnStory = turning ? storyFor(turning, today, !!p.real, { melds: p.care?.meldsSetUp ? p.care.melds : undefined }) : null;
   // Resources: tax and insurance help for every owner. In protest season (Jan 1 to May 15) it says so, once a season.
   const season = inProtestSeason(today);
   const storyDay = turnStory?.turnoverStarted ? Math.max(1, Math.round((today.getTime() - new Date(turnStory.turnoverStarted).getTime()) / 86_400_000)) : null;
