@@ -340,9 +340,25 @@ describe('making a page', () => {
       await change(second.id, { status: 'closed' });
       expect((await list())[0].pageId).toBe(first.id); // the one in use
 
+      // A second website lead for a page that is already there is no longer new either.
+      const other = (await list()).find((l) => l.id !== a && !l.pageId)!;
+      expect((await change(first.id, { submissionId: other.id })).status).toBe(200);
+      expect((await list()).filter((l) => l.pageId === first.id)).toHaveLength(2);
+      expect((await change(first.id, { submissionId: '00000000-0000-4000-8000-999999999999' })).status).toBe(400);
+
       for (let n = 20; n < 55; n++) await lead(n, { name: `Person ${n}` });
       expect(await list()).toHaveLength(30);
       expect((await list())[0].id).toBe(a);
+    });
+
+    it('takes a wrong home off a page, never the last one', async () => {
+      const p = await make();
+      await change(p.id, { home: { ...HOME, address: '12 Oak Ln', city: 'Fort Worth', zip: '76179' } });
+      expect((await change(p.id, { removeHome: 5 })).status).toBe(400);
+      expect((await change(p.id, { removeHome: 0, prices: [] })).status).toBe(400);
+      expect((await change(p.id, { removeHome: 0 })).status).toBe(200);
+      expect((await onDesk(p.id))!.homes.map((h: { address: string }) => h.address)).toEqual(['12 Oak Ln']);
+      expect((await change(p.id, { removeHome: 0 })).status).toBe(400);
     });
 
     it('says how many pages are not shown, and keeps closed ones within reach', async () => {

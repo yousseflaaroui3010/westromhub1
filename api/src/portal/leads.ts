@@ -38,7 +38,7 @@ export interface LeadHomeRow {
   beds: number | null; baths: number | null; sqft: number | null; yearBuilt: number | null; pool: boolean | null;
   valueCents: number | null; ownedSince: number | null; fast: Speed; wait: Speed; nearby: NearRent[]; sheet: Sheet | null;
 }
-export interface LeadRow { id: string; token: string; name: string; email: string | null; homes: LeadHomeRow[]; status: 'draft' | 'open' | 'closed'; created_at: Date; expires_at: Date; version: number; submission_id: string | null }
+export interface LeadRow { id: string; token: string; name: string; email: string | null; homes: LeadHomeRow[]; status: 'draft' | 'open' | 'closed'; created_at: Date; expires_at: Date; version: number; submission_ids: string[] }
 export interface LeadEvent { at: Date; kind: string; key: string; label: string }
 
 const OPEN_DAYS = 120;
@@ -235,18 +235,25 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     const name = word(b?.name, 80), email = word(b?.email, 254) ? normEmail(b?.email) : null;
     if (name.length < 2) return { error: 'Type the lead’s name.' };
     if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
-    const from = b?.submissionId ?? null;
-    if (from !== null && !(typeof from === 'string' && UUID.test(from) && (await sql`SELECT 1 FROM lead WHERE submission_id = ${from}`).length)) return { error: 'That website lead is not in our records.' };
+    const from = await website(b?.submissionId);
+    if (refused(from)) return from;
     const home = await build(b?.home);
     if (refused(home)) return home;
     const id = randomUUID(), token = randomBytes(16).toString('base64url');
-    await sql`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at, submission_id)
-              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)}, ${from})`;
+    await sql`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at, submission_ids)
+              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)}, ${from}::uuid[])`;
     return { id, token, status };
   }
 
+  /** The website lead a page is made for, as a list of one or none. */
+  async function website(id: unknown): Promise<Refused | string[]> {
+    if (id === undefined || id === null) return [];
+    const known = typeof id === 'string' && UUID.test(id) && (await sql`SELECT 1 FROM lead WHERE submission_id = ${id}`).length > 0;
+    return known ? [id as string] : { error: 'That website lead is not in our records.' };
+  }
+
   /**
-   * Add a home (or correct the one already there), change prices, open, close, or set the email.
+   * Add a home (or correct the one already there), take one off, change prices, open, close, or set the email.
    * Written only over the version it was read at: of two changes at once, the second is refused, not lost.
    */
   async function change(lead: LeadRow, b: Record<string, unknown> | null): Promise<Refused | { status: LeadRow['status']; version: number }> {
@@ -261,6 +268,14 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
       homes = homes.some((h) => sameHome(h, home)) ? homes.map((h) => (sameHome(h, home) ? home : h)) : [...homes, home];
       if (homes.length > 6) return { error: 'Six homes is the most one page holds.' };
     }
+    if (b?.removeHome !== undefined) {
+      const i = num(b.removeHome, 0, homes.length - 1);
+      if (b.home !== undefined || b.prices !== undefined || i === null || !Number.isInteger(i)) return { error: 'That home is not on this page.' };
+      if (homes.length < 2) return { error: 'A page needs a home. Close the page instead.' };
+      homes = homes.filter((_, n) => n !== i);
+    }
+    const from = await website(b?.submissionId);
+    if (refused(from)) return from;
     const priced = new Set<number>();
     for (const p of Array.isArray(b?.prices) ? b.prices as Record<string, unknown>[] : []) {
       const i = num(p?.index, 0, homes.length - 1), fast = speed(p?.fast), wait = speed(p?.wait);
@@ -274,7 +289,8 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
     const until = opening ? new Date(d.now() + OPEN_DAYS * 86_400_000) : lead.expires_at;
     const done = await sql<{ status: LeadRow['status']; version: number }[]>`
-      UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now(), version = version + 1
+      UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now(), version = version + 1,
+        submission_ids = submission_ids || ${from.filter((id) => !lead.submission_ids.includes(id))}::uuid[]
       WHERE id = ${lead.id} AND version = ${lead.version} RETURNING status, version`;
     return done.length ? { status: done[0].status, version: done[0].version } : CHANGED;
   }
@@ -305,7 +321,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
   async function fromWebsite() {
     const rows = await sql<{ id: string; at: Date; p: Record<string, unknown>; e: { low?: unknown; high?: unknown } | null; page: string | null }[]>`
       SELECT submission_id AS id, received_at AS at, payload AS p, coalesce(estimate, reply -> 'estimate') AS e,
-             (SELECT id FROM portal_lead WHERE submission_id = l.submission_id ORDER BY status = 'closed', created_at DESC LIMIT 1) AS page
+             (SELECT id FROM portal_lead WHERE l.submission_id = ANY(submission_ids) ORDER BY status = 'closed', created_at DESC LIMIT 1) AS page
       FROM lead l
       WHERE received_at > ${new Date(d.now() - 30 * 86_400_000)} AND coalesce(payload ->> 'lead_type', '') NOT IN ('tenant', 'vendor')
         AND concat(payload ->> 'name', payload ->> 'email', payload ->> 'phone') <> '' AND status <> 'held' AND NOT (status = 'dead' AND attempts = 0)

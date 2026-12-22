@@ -251,7 +251,7 @@ function Details({ place, home, why, error: before, from, leads, now, onMade, on
     setBusy(true);
     touched.current = true;
     const r = to
-      ? await call<{ id?: string; status: State }>(`/leads/${to.id}`, { version: to.version, home: body })
+      ? await call<{ id?: string; status: State }>(`/leads/${to.id}`, { version: to.version, home: body, ...(from ? { submissionId: from.id } : {}) })
       : await call<{ id: string; status: State }>('/leads', { name: f.name.trim(), email: f.email.trim(), ...(from ? { submissionId: from.id } : {}), ...(draft ? { draft: true } : {}), home: body });
     if (r.ok) { await onMade({ id: to?.id ?? r.data.id!, name: to?.name ?? f.name.trim(), status: to && toState === 'expired' ? 'expired' : r.data.status, added: !!to, calling: draft }); return; }
     if (to && (r.code === 'changed' || r.status === 404)) {

@@ -139,7 +139,7 @@ function CopyLink({ token, name }: { token: string; name: string }) {
 }
 
 function Row({ lead, now, phone, told, reload, goTo, say, onClosed }: { lead: LeadRow; now: number; phone: string | null; told: Told | null; reload: () => Promise<LeadRow[] | null>; goTo: (id: string) => void; say: (text: string | null, state: State) => void; onClosed: () => void }) {
-  const [doing, setDoing] = useState<'prices' | 'email' | 'close' | null>(null);
+  const [doing, setDoing] = useState<'prices' | 'email' | 'close' | number | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -201,7 +201,9 @@ function Row({ lead, now, phone, told, reload, goTo, say, onClosed }: { lead: Le
       )}
       {error && <p className="pf-alert" role="alert">{error}</p>}
       <div className="lx-lead-foot">
-        {doing === 'close' ? (
+        {typeof doing === 'number' && lead.homes[doing] ? (
+          <Sure text={`${lead.homes[doing].address} comes off ${first}’s page.`} yes="Take it off" busy={busy} onYes={() => void change({ removeHome: doing }, () => say(`${lead.homes[doing].address} is off their page.`, state))} onNo={shut} />
+        ) : doing === 'close' ? (
           <Sure text={open ? `${first}’s link stops working.` : 'It moves to the closed pages.'} busy={busy} onYes={() => void change({ status: 'closed' }, onClosed)} onNo={shut} />
         ) : (
           <>
@@ -213,6 +215,7 @@ function Row({ lead, now, phone, told, reload, goTo, say, onClosed }: { lead: Le
               <span className="lx-change">
                 {open && <button type="button" className="mx-link" disabled={busy} onClick={() => { shut(); say(null, state); setDoing('prices'); }}>Change the prices</button>}
                 <button type="button" className="mx-link" disabled={busy} onClick={() => { shut(); setDoing('email'); }}>{lead.email ? 'Change the email' : 'Add their email'}</button>
+                {state !== 'closed' && lead.homes.length > 1 && lead.homes.map((h, i) => <button key={`${h.address}${h.zip}`} type="button" className="mx-link" disabled={busy} onClick={() => { shut(); setDoing(i); }}>Take {h.address} off</button>)}
                 {state !== 'closed' && <button type="button" className="mx-link" disabled={busy} onClick={() => { shut(); setDoing('close'); }}>Close {state === 'draft' ? 'the draft' : 'the page'}</button>}
               </span>
             )}
@@ -223,10 +226,10 @@ function Row({ lead, now, phone, told, reload, goTo, say, onClosed }: { lead: Le
   );
 }
 
-function Sure({ text, busy, onYes, onNo }: { text: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+function Sure({ text, yes = 'Close it', busy, onYes, onNo }: { text: string; yes?: string; busy: boolean; onYes: () => void; onNo: () => void }) {
   const no = useRef<HTMLButtonElement>(null);
   useEffect(() => { no.current?.focus(); }, []);
-  return <span className="lx-sure" role="group" aria-label={text}>{text} <button type="button" className="mx-link" disabled={busy} onClick={onYes}>{busy ? 'Closing' : 'Close it'}</button> <button ref={no} type="button" className="mx-link" disabled={busy} onClick={onNo}>Keep it</button></span>;
+  return <span className="lx-sure" role="group" aria-label={text}>{text} <button type="button" className="mx-link" disabled={busy} onClick={onYes}>{busy ? 'One moment' : yes}</button> <button ref={no} type="button" className="mx-link" disabled={busy} onClick={onNo}>Keep it</button></span>;
 }
 
 function EmailForm({ email, busy, onSave, onCancel }: { email: string | null; busy: boolean; onSave: (email: string) => void; onCancel: () => void }) {
