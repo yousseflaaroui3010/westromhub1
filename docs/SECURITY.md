@@ -261,6 +261,18 @@ first bytes (JPEG, PNG, WebP, GIF). The picture is stored in `portal_photo`,
 shown before Rentvine's, served only to people on the portfolio, and every add
 or remove is written to `portal_audit`.
 
+## Lead pages and the Claude connector (2026-12-22)
+
+- **Lead page** (`/portfolio/lead/<token>`, `api/src/portal/leads.ts`): opened by a random 128-bit link, no sign-in,
+  never indexed. It stops after 120 days or when staff close it. A draft answers 404 to everyone but staff. The staff
+  notes (name on the deed, mailing address, other homes) are in `homes[].sheet` and never leave with the public answer.
+- **Claude connector** (`/api/mcp`, `api/src/portal/connector.ts`): staff ask Claude to draft a page. Claude signs in
+  through `/portfolio/connect` as a person (OAuth code flow with PKCE); only Claude's own return addresses are
+  accepted. Tokens are kept as hashes; access lasts one hour, refresh 60 days and is replaced on each use; an old one
+  used again later ends the connection. The person must be Westrom staff on every call. Claude can look up, draft and
+  read; it cannot open a page, change an open one, or send anything. To cut one person off, set
+  `portal_user.disabled_at`; to cut everyone off, empty `portal_connector`.
+
 ## Two API copies, shared limits, uptime alert (2026-11-12)
 
 The API runs as two always-on replicas behind Railway's edge, so a crash or

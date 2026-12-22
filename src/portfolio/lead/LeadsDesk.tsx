@@ -52,7 +52,7 @@ export function LeadsDesk({ who, menu }: { who: { name: string; role?: string };
         {leads && leads.length > 0 && (
           <>
             <h2 className="mx-group-head">Who opened what</h2>
-            <ul className="lx-leads">{[...leads].sort((a, b) => lastLook(b) - lastLook(a)).map((l) => <Row key={l.id} lead={l} now={now} onChanged={load} />)}</ul>
+            <ul className="lx-leads">{[...leads].sort((a, b) => Number(b.status === 'draft') - Number(a.status === 'draft') || lastLook(b) - lastLook(a)).map((l) => <Row key={l.id} lead={l} now={now} onChanged={load} />)}</ul>
           </>
         )}
       </section>
@@ -79,7 +79,7 @@ function CopyLink({ token }: { token: string }) {
 }
 
 function Row({ lead, now, onChanged }: { lead: LeadRow; now: number; onChanged: () => Promise<void> }) {
-  const [editing, setEditing] = useState(lead.status === 'draft');
+  const [editing, setEditing] = useState(false);
   const [sure, setSure] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const change = async (body: object) => { const r = await call(`/leads/${lead.id}`, body); if (!r.ok) { setError(r.error); return false; } setError(null); await onChanged(); return true; };
@@ -97,10 +97,10 @@ function Row({ lead, now, onChanged }: { lead: LeadRow; now: number; onChanged: 
         <h4>Ask</h4>
         <ol>{lead.homes[0].questions.map((q) => <li key={q}>{q}</li>)}</ol>
       </details>
-      {editing && lead.homes.map((h, i) => (
-        <PriceForm key={h.address} title={lead.homes.length > 1 ? h.address : undefined} fast={h.fast} wait={h.wait} button={lead.status === 'draft' ? 'Prices are right, open the page' : 'Save the prices'}
-          onSave={async (fast, wait) => { if (await change({ prices: { index: i, fast, wait }, ...(lead.status === 'draft' && i === lead.homes.length - 1 ? { status: 'open' } : {}) })) setEditing(false); }} />
-      ))}
+      {(editing || lead.status === 'draft') && (
+        <PriceForm key={JSON.stringify(lead.homes.map((h) => [h.address, h.fast, h.wait]))} homes={lead.homes} button={lead.status === 'draft' ? 'Prices are right, open the page' : 'Save the prices'}
+          onSave={async (prices) => { if (await change({ prices, ...(lead.status === 'draft' ? { status: 'open' } : {}) })) setEditing(false); }} />
+      )}
       {error && <p className="pf-alert" role="alert">{error}</p>}
       <div className="lx-lead-foot">
         {lead.status === 'open' && <CopyLink token={lead.token} />}
@@ -151,12 +151,17 @@ function PriceFields({ v, on }: { v: Form; on: (p: Partial<Form>) => void }) {
 }
 interface Form { fastRent: string; fastDays: string; waitRent: string; waitDays: string }
 
-function PriceForm({ title, fast, wait, button, onSave }: { title?: string; fast: Speed; wait: Speed; button: string; onSave: (fast: Speed, wait: Speed) => Promise<void> }) {
-  const [v, setV] = useState<Form>({ fastRent: dollars(fast), fastDays: String(fast.days), waitRent: dollars(wait), waitDays: String(wait.days) });
+/** Every home of a page in one form: one button saves them all. */
+function PriceForm({ homes, button, onSave }: { homes: { address: string; fast: Speed; wait: Speed }[]; button: string; onSave: (prices: { index: number; fast: Speed; wait: Speed }[]) => Promise<void> }) {
+  const [v, setV] = useState<Form[]>(homes.map(({ fast, wait }) => ({ fastRent: dollars(fast), fastDays: String(fast.days), waitRent: dollars(wait), waitDays: String(wait.days) })));
   return (
-    <form className="lx-edit" onSubmit={(e) => { e.preventDefault(); void onSave(speedOf(v.fastRent, v.fastDays), speedOf(v.waitRent, v.waitDays)); }}>
-      {title && <h4>{title}</h4>}
-      <PriceFields v={v} on={(p) => setV({ ...v, ...p })} />
+    <form className="lx-edit" onSubmit={(e) => { e.preventDefault(); void onSave(v.map((f, index) => ({ index, fast: speedOf(f.fastRent, f.fastDays), wait: speedOf(f.waitRent, f.waitDays) }))); }}>
+      {homes.map((h, i) => (
+        <div key={h.address}>
+          {homes.length > 1 && <h4>{h.address}</h4>}
+          <PriceFields v={v[i]} on={(p) => setV(v.map((f, n) => (n === i ? { ...f, ...p } : f)))} />
+        </div>
+      ))}
       <button className="mx-btn">{button}</button>
     </form>
   );

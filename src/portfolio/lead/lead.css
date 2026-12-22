@@ -259,3 +259,21 @@
   .lx-copy .mx-btn { width: 100%; justify-content: center; }
   .lx-call dl div { grid-template-columns: 104px 1fr; }
 }
+.lx-edit h4 { margin: 18px 0 0; font-size: 15px; font-weight: 650; }
+
+/* Connect Claude */
+.lx-connect .lx-details > p { margin-top: 16px; font-size: 16px; line-height: 1.5; }
+.lx-connect .lx-details > :first-child { margin-top: 0; }
+.lx-connect .lx-h { margin-top: 26px; }
+.lx-can { margin: 0; padding: 0; list-style: none; }
+.lx-can li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 18px; font-weight: 600; }
+.lx-can svg { flex: none; color: var(--mx-rv); }
+.lx-connect .lx-say { padding: 18px 22px; border-radius: 6px 22px 22px; background: var(--paper); font-size: 19px; font-weight: 600; }
+.lx-steps { margin: 12px 0 0; padding-left: 22px; list-style: decimal; font-size: 16.5px; line-height: 1.5; }
+.lx-steps li { padding: 9px 0 9px 6px; }
+.lx-steps a { text-decoration: underline; text-underline-offset: 3px; }
+.lx-steps small { display: block; font-size: 14px; color: var(--ink-2); }
+.lx-steps .lx-copy { margin-top: 10px; }
+.lx-connect .lx-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 18px; }
+.lx-connect .lx-status svg { flex: none; color: var(--mx-rv); }
+.lx-connect .lx-status .mx-link { margin-top: 0; }

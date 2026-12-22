@@ -10,6 +10,7 @@ import { Reveal, fmtDate } from './ui';
 import { call } from './api';
 import LeadPage from './lead/LeadPage';
 import { LeadsDesk } from './lead/LeadsDesk';
+import { ConnectClaude } from './ConnectClaude';
 import { Experience } from './map/Experience';
 import type { AskApi, Sent, TeamAnswer } from './map/TeamArea';
 import './map/map.css';
@@ -40,8 +41,8 @@ function SignedIn() {
   const path = location.pathname.replace(/\/+$/, '');
   const id = path.match(/^\/portfolio\/(\d{1,12})$/)?.[1];
   // Old links from the first version (/portfolio/setup, /portfolio/invite) and anything else land on sign-in.
-  const desk = path === '/portfolio/leads';
-  useEffect(() => { if (path !== '/portfolio' && !id && !desk) navigate('/portfolio', { replace: true }); }, [path, id, desk, navigate]);
+  const desk = path === '/portfolio/leads', connect = path === '/portfolio/connect';
+  useEffect(() => { if (path !== '/portfolio' && !id && !desk && !connect) navigate('/portfolio', { replace: true }); }, [path, id, desk, connect, navigate]);
 
   useEffect(() => { document.title = 'Owner portfolio · Westrom Group'; }, [path]);
 
@@ -51,7 +52,8 @@ function SignedIn() {
   const signOut = async () => { await call('/logout', {}); setMe({ user: null }); navigate('/portfolio'); };
   const who = { name: me.user.name, role: me.user.staff ? 'Westrom Group staff' : undefined };
 
-  if (desk && me.user.staff) return <LeadsDesk who={who} menu={[{ label: 'All portfolios', onClick: () => navigate('/portfolio') }, { label: 'Sign out', onClick: signOut, quiet: true }]} />;
+  if (connect) return <ConnectClaude who={who} staff={me.user.staff} menu={[...(me.user.staff ? [{ label: 'Leads', onClick: () => navigate('/portfolio/leads') }] : []), { label: 'Sign out', onClick: signOut, quiet: true }]} />;
+  if (desk && me.user.staff) return <LeadsDesk who={who} menu={[{ label: 'All portfolios', onClick: () => navigate('/portfolio') }, { label: 'Use it from Claude', onClick: () => navigate('/portfolio/connect') }, { label: 'Sign out', onClick: signOut, quiet: true }]} />;
   if (id) return <PortfolioPage id={id} me={me} who={who} onSignOut={signOut} />;
   if (me.user.staff) return <StaffPicker who={who} onSignOut={signOut} />;
   const mine = me.portfolios ?? [];

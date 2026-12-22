@@ -136,10 +136,11 @@ export function createApp(opts: AppOptions): Hono {
 
   // Coarse per-IP ceiling across all API routes (route limits are tighter).
   // Signed-in portal pages load a photo per home, so their GETs have their own,
-  // larger bucket; portal sign-in and invites keep tight limits of their own.
+  // larger bucket (as does the Claude connector, which calls from a few shared
+  // addresses); portal sign-in and invites keep tight limits of their own.
   const coarse = rateLimit(store, { name: 'api', max: 120, windowMs: 15 * 60_000 });
   const portalReads = rateLimit(store, { name: 'portal-read', max: 900, windowMs: 15 * 60_000 });
-  app.use('/api/*', (c, next) => (c.req.method === 'GET' && c.req.path.startsWith('/api/portal/') ? portalReads(c, next) : coarse(c, next)));
+  app.use('/api/*', (c, next) => ((c.req.method === 'GET' && c.req.path.startsWith('/api/portal/')) || /^\/api\/mcp(\/|$)/.test(c.req.path) ? portalReads(c, next) : coarse(c, next)));
 
   // --- Session (bot challenge) ---------------------------------------------
   app.post(
@@ -323,7 +324,11 @@ export function createApp(opts: AppOptions): Hono {
   }
 
   // --- Lead form gateway ----------------------------------------------------
-  if (opts.portal) app.route('/api/portal', portalRoutes({ ...opts.portal, store: opts.portal.store ?? store }));
+  if (opts.portal) {
+    const portal = portalRoutes({ ...opts.portal, store: opts.portal.store ?? store });
+    app.route('/api/portal', portal.app);
+    app.route('/api/mcp', portal.mcp);
+  }
 
   app.route('/api/leads', leadRoutes({
     store,

@@ -97,6 +97,15 @@ server {
 
     root /usr/share/nginx/html;
 
+    # The Claude connector: how Claude finds our sign-in page (api/src/portal/connector.ts).
+    # ^~ so this wins over the dotfile rule below.
+    location ^~ /.well-known/oauth- {
+        limit_req  zone=api_portal burst=40 nodelay;
+        error_page 429 = @rate_limited;
+        rewrite ^/\.well-known/(oauth-protected-resource|oauth-authorization-server)(/api/mcp)?$ /api/mcp/$1 break;
+        include /etc/nginx/conf.d/api-proxy.inc;
+    }
+
     # Never serve dotfiles (.env, .git/...). Previously these fell through to the
     # SPA and returned 200 + index.html, which looks like a leak to scanners.
     location ~ /\. {
@@ -247,6 +256,16 @@ server {
         client_max_body_size 16k;
         # Documents and statements come from Rentvine through the API.
         proxy_read_timeout 90s;
+        include /etc/nginx/conf.d/api-proxy.inc;
+    }
+
+    # Claude calls from a few shared addresses, and a county lookup takes some seconds.
+    location ~ ^/api/mcp(/|$) {
+        limit_req  zone=api_portal burst=40 nodelay;
+        limit_conn api_conn 8;
+        error_page 429 = @rate_limited;
+        client_max_body_size 32k;
+        proxy_read_timeout 60s;
         include /etc/nginx/conf.d/api-proxy.inc;
     }
 
