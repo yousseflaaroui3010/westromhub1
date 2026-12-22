@@ -84,7 +84,7 @@ export function MonthList({ items, upcoming }: { items: Item[]; upcoming?: Date 
                 <>
                   <span className="mx-row-date">{fmtDate(it.date, { month: 'short', day: 'numeric' })}{upcoming && <small>{countdown(it.date, upcoming)}</small>}</span>
                   <span className="mx-row-main">
-                    <b>{it.tone === 'new' && <i className="mx-dot" aria-label="New" />}{it.title}</b>
+                    <b>{it.tone === 'new' && <><i className="mx-dot" /><span className="mx-sr">New: </span></>}{it.title}</b>
                     {it.body && <span>{it.body}</span>}
                     {it.home && <small>{it.home}</small>}
                   </span>
@@ -141,7 +141,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
 
   const choose = (h: Home) => { setChosen(h); document.querySelector('.mx-area')?.scrollTo({ top: 180, behavior: 'smooth' }); };
   if (chosen) {
-    const story = storyFor(chosen, today, !!portfolio.real, { melds: portfolio.care?.melds });
+    const story = storyFor(chosen, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined });
     return (
       <div className="mx-home-view">
         <div className="mx-home-view-head">
@@ -161,7 +161,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
         chips={[
           { key: 'all', label: 'All', count: homes.length },
           { key: 'rented', label: 'Rented', count: count(homes, (h) => HOME_STATE(h) === 'rented') },
-          { key: 'renewal', label: 'Renewing', count: count(homes, (h) => HOME_STATE(h) === 'renewal') },
+          { key: 'renewal', label: 'Lease ending', count: count(homes, (h) => HOME_STATE(h) === 'renewal') },
           { key: 'empty', label: 'Between tenants', count: count(homes, (h) => HOME_STATE(h) === 'empty') },
         ]}
         chip={f.chip} onChip={f.setChip} query={f.query} onQuery={f.setQuery} placeholder="Address, city or ZIP"
@@ -172,8 +172,8 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
             const floor = floorOf(h, today);
             return (
               <li key={h.id} style={{ ['--i' as string]: i }}>
-                <button type="button" className="mx-home" onClick={() => choose(h)} aria-label={`${h.address}: ${floorName(floor)}. Open its story`}>
-                  <span className={`mx-home-state is-${HOME_STATE(h)}`}>{HOME_STATE(h) === 'empty' ? 'Between tenants' : HOME_STATE(h) === 'renewal' ? 'Renewing' : 'Rented'}</span>
+                <button type="button" className="mx-home" onClick={() => choose(h)}>
+                  <span className={`mx-home-state is-${HOME_STATE(h)}`}>{HOME_STATE(h) === 'empty' ? 'Between tenants' : HOME_STATE(h) === 'renewal' ? 'Lease ending' : 'Rented'}</span>
                   <HomePicture home={h} perms={perms} className="mx-home-pic" />
                   <span className="mx-home-addr">{h.address}</span>
                   <span className="mx-home-line">{homeLine(h, perms)}</span>

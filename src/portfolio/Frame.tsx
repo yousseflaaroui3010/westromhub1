@@ -24,6 +24,15 @@ export function Frame({ label, who, menu, footnote, tone = 'paper', children, wa
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Once the page moves under the bar, the bar gets its own ground: the logo never lies over text.
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 12);
+    on();
+    window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.add('pf-html');
@@ -48,9 +57,9 @@ export function Frame({ label, who, menu, footnote, tone = 'paper', children, wa
   return (
     <div className="pf-root" ref={root} data-tone={tone}>
       <PlatLines />
-      <header className="pf-bar">
-        <a href="#top" className="pf-logo" aria-label="Westrom Group, top of page">
-          <img src="/westrom-logo-512.webp" alt="" width={512} height={296} />
+      <header className={`pf-bar${scrolled ? ' is-over' : ''}`}>
+        <a href="#top" className="pf-logo">
+          <img src="/westrom-logo-512.webp" alt="Westrom Group" width={512} height={296} />
           <span>{label}</span>
         </a>
         <div className="pf-bar-right">

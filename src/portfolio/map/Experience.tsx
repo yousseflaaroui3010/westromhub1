@@ -55,8 +55,10 @@ function hubFacts(p: Portfolio, firstName: string): HubFacts {
  * the signed-in page; the parts that differ (who has access, the home drawer's
  * staff tools) come in as props.
  */
-export function Experience({ portfolio, perms, firstName, people, access, ask, drawer }: {
+export function Experience({ portfolio, perms, firstName, people, access, ask, drawer, sample = false }: {
   portfolio: Portfolio; perms: Perms; firstName: string;
+  /** The demo as a possible client sees it. */
+  sample?: boolean;
   /** How many people are on the portfolio, when known. */
   people: number | null;
   /** The "Who has access" area. */
@@ -66,7 +68,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
   /** The home drawer (defaults to the read-only one). */
   drawer?: (home: Home, close: () => void) => ReactNode;
 }) {
-  const book = useMemo(() => bookFor(portfolio), [portfolio]);
+  const book = useMemo(() => bookFor(portfolio, sample), [portfolio, sample]);
   const stations = useMemo(() => buildStations(portfolio, perms, book, people), [portfolio, perms, book, people]);
   const facts = useMemo(() => hubFacts(portfolio, firstName), [portfolio, firstName]);
   const [home, setHome] = useState<Home | null>(null);
@@ -88,7 +90,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
                 <h3 className="mx-home-view-addr">{turning.address}</h3>
                 <p className="mx-home-view-sub">{floorOf(turning, today) === 'moveout' ? 'Tenant moving out' : 'Between tenants'} · {floorName(floorOf(turning, today))}</p>
               </div>
-              <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.melds })} today={today} /></div>
+              <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined })} today={today} /></div>
             </>
           )}
           {st.key === 'repairs' && <RepairsArea portfolio={portfolio} />}

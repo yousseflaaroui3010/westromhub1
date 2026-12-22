@@ -140,13 +140,13 @@ function statusIn(unit: Home['units'][number], month: string, months: string[]):
   return idx >= 0 ? unit.payments[idx] : 'paid';
 }
 
-export function demoBook(p: Portfolio, end = '2026-11', count = 12): BookMonth[] {
+export function demoBook(p: Portfolio, sample = false, end = '2026-11', count = 12): BookMonth[] {
   const months = lastMonths(end, count);
   const fixes = repairsOf(p);
   const agreement: DocRef = { id: `${p.id}-pma`, name: 'Management agreement', kind: 'agreement' };
 
   return months.map((month) => {
-    const source: Source = month >= HANDOVER ? 'Rentvine' : 'Propertyware';
+    const source: Source = sample ? 'Sample' : month >= HANDOVER ? 'Rentvine' : 'Propertyware';
     const lines: Line[] = [];
     const add = (l: Omit<Line, 'id' | 'source' | 'ref'>) => {
       const id = `${month}-${lines.length}`;
@@ -258,6 +258,7 @@ export function fromExplained(p: Portfolio): BookMonth[] {
   }));
 }
 
-export function bookFor(p: Portfolio): BookMonth[] {
-  return (p.real ? fromExplained(p) : demoBook(p)).filter((m) => m.lines.length > 0);
+/** `sample`: the demo shown to a possible client, whose months name no system of ours. */
+export function bookFor(p: Portfolio, sample = false): BookMonth[] {
+  return (p.real ? fromExplained(p) : demoBook(p, sample)).filter((m) => m.lines.length > 0);
 }

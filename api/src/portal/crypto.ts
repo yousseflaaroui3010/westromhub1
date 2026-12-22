@@ -13,5 +13,6 @@ export const codeHash = (email: string, code: string) => createHmac('sha256', `p
 export function normEmail(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const e = v.trim().toLowerCase();
-  return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
+  // The same signs the email workflow (WF-6) refuses: an address accepted here must be one it can write to.
+  return e.length <= 254 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(e) ? e : null;
 }

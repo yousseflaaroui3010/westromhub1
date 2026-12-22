@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { reducedMotion } from '../ui';
 import { EstateMap, type HubFacts } from './EstateMap';
-import { StationArt, type Station, type StationKey } from './stations';
+import { HEAD_HUES, StationArt, type Station, type StationKey } from './stations';
 
 const SEEN_KEY = (pid: string) => `wg-map-seen:${pid}`;
 const loadSeen = (pid: string): Record<string, string> => {
@@ -36,7 +36,7 @@ export function MapShell({ id, stations, facts, children, overlay, held = false,
   const [seen, setSeen] = useState(() => loadSeen(id));
   const [shown, setShown] = useState<StationKey | null>(want && stations.some((s) => s.key === want) ? want : null);
   const [justSeen, setJustSeen] = useState<StationKey | null>(null);
-  const hub = useRef<HTMLDivElement>(null);
+  const hub = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
 
@@ -152,12 +152,12 @@ export function MapShell({ id, stations, facts, children, overlay, held = false,
   const st = stations.find((s) => s.key === shown) ?? null;
   return (
     <>
-      <div ref={hub} className="mx-hub-wrap">
+      <main ref={hub} className="mx-hub-wrap">
         <EstateMap stations={stations} seen={seen} onOpen={(k) => open(k)} facts={facts} justSeen={justSeen} />
-      </div>
+      </main>
       {st && (
         <div
-          ref={area} className="mx-area" style={{ ['--hue' as string]: st.hue }} role="dialog" aria-modal="true" aria-labelledby="mx-area-name"
+          ref={area} className="mx-area" style={{ ['--hue' as string]: HEAD_HUES[st.key] ?? st.hue }} role="dialog" aria-modal="true" aria-labelledby="mx-area-name"
           onScroll={(e) => e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollTop > 140)}
         >
           <AreaShell station={st} onBack={back}>{children(st)}</AreaShell>
@@ -203,7 +203,7 @@ function AreaShell({ station, onBack, children }: { station: Station; onBack: ()
         </button>
         <span className="mx-area-top-name" aria-hidden="true">{station.name}</span>
       </div>
-      <header className="mx-area-hero">
+      <div className="mx-area-hero">
         <svg className="mx-blueprint" aria-hidden="true">
           <defs>
             <pattern id="mx-grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" /></pattern>
@@ -215,7 +215,7 @@ function AreaShell({ station, onBack, children }: { station: Station; onBack: ()
           <h2 className="mx-area-name" id="mx-area-name">{station.name}</h2>
           <p className="mx-area-status">{station.status}</p>
         </div>
-      </header>
+      </div>
       <div className="mx-area-sheet">{children}</div>
     </>
   );

@@ -550,7 +550,7 @@ export function Access({ portfolio, members, perms, role }: { portfolio: Portfol
           <li><b>Your Westrom Group team</b><span>Staff</span></li>
           <li><button className="pf-btn" disabled={!perms.has('members:manage')}>{perms.has('members:manage') ? <><Mail aria-hidden /> Invite your accountant</> : <><Lock aria-hidden /> Owners invite people</>}</button></li>
         </ul>
-        <div className="pf-matrix-wrap">
+        <div className="pf-matrix-wrap" tabIndex={0} role="group" aria-label="Who can see what">
           <table className="pf-matrix">
             <thead><tr><th scope="col"><span className="pf-sr">Permission</span></th>{ROLES.map((r) => <th key={r} scope="col" className={r === role ? 'is-me' : ''}>{ROLE_LABEL[r]}</th>)}</tr></thead>
             <tbody>

@@ -51,7 +51,8 @@ const PROPERTY_PICTURE = /photo|picture| pics? |before|after|kitchen|bath|bed ?r
 export function turnFileLabel(name: string): { label: string; kind: string } | null {
   if (isPrivate(name)) return null;
   const n = words(name);
-  if (/(move ?out|walk|inspection|zinspector|condition)/.test(n)) return { label: 'Move-out walk report', kind: 'walk' };
+  // Only a file that says so is a move-out walk.
+  if (/(move ?out|walk|inspection|zinspector|condition)/.test(n)) return { label: /move ?out/.test(n) ? 'Move-out walk report' : 'Inspection report', kind: 'walk' };
   if (/(deposit|disposition|itemi[sz])/.test(n)) return { label: 'Deposit letter', kind: 'deposit' };
   if (/(notice| ntv |vacate)/.test(n)) return { label: 'Notice to vacate', kind: 'notice' };
   if (/(invoice|receipt| bids? |estimate|quote|proposal)/.test(n)) return { label: 'Invoice or bid', kind: 'invoice' };

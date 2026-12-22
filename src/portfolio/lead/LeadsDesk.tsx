@@ -1,278 +1,350 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, Check, Copy, MapPin } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Check, ChevronDown, Copy } from 'lucide-react';
 import { call } from '../api';
 import { Frame, type MenuItem } from '../Frame';
-import { fmtDate, money } from '../ui';
+import { fmtDate, money, reducedMotion } from '../ui';
 import { LeadCard } from './LeadCard';
-import type { Opened, Speed } from './lead';
+import { Alarm, FixHome, FromWebsite, Maker, PriceFields, oops, type Made, type Oops, type Shared } from './LeadMaker';
+import {
+  STATE_WORD, alreadySay, arrange, formOf, isEmail, madeSay, offeredEmail, oddPrice, pageOf, phoneSay, pricesBody, readPrices, samePage, stateOf, telOf, whatChanged,
+  type LeadHomeRow, type LeadRow, type NewLead, type PriceForm, type State, type Wrong,
+} from './desk';
 import '../map/map.css';
 import './lead.css';
+import './desk.css';
 
 /*
- * Westrom's side of the lead pages (staff only): make a page from an address,
- * see who opened what, and what to know before calling.
+ * Westrom's side of the lead pages (staff only): who came in from the website,
+ * make a page from an address, see who opened what, and what to know before
+ * calling. The thinking is in desk.ts, making a page in LeadMaker.tsx.
  */
 
-interface Place { address: string; city: string; zip: string }
-interface CountyHome { account: string; address: string; city: string | null; owner: string; sqft: number | null; yearBuilt: number | null; pool: boolean | null }
-interface Look { place: Place; countySays: 'found' | 'several' | 'none' | 'off'; homes: CountyHome[] }
-interface Prices { fast: Speed | null; wait: Speed | null; nearby: { street: string; rentCents: number; sqft: number | null; beds: number | null }[] }
-interface Sheet { owner: string | null; ownerAddress: string | null; livesThere: boolean | null; homestead: boolean | null; deed: string | null; otherCount: number | null; others: string[] }
-interface LeadRow {
-  id: string; token: string; name: string; email: string | null; status: 'draft' | 'open' | 'expired'; until: string; opened: Opened[];
-  homes: (Place & { beds: number | null; sqft: number | null; yearBuilt: number | null; valueCents: number | null; fast: Speed; wait: Speed; nearby: number; sheet: Sheet | null; questions: string[] })[];
-}
-
 const linkOf = (token: string) => `${window.location.origin}/portfolio/lead/${token}`;
+const cardId = (id: string) => `lead-${id}`;
+/** What just happened to one page: said out loud, and its card brought to the person. */
+interface Told { id: string; text: string; /** The call sheet: open before a call, shut once there is a link to send. */ sheet?: 'open' | 'shut'; /** Not said any more once the page is in another state. */ state: State }
 
 export function LeadsDesk({ who, menu }: { who: { name: string; role?: string }; menu: MenuItem[] }) {
   const [leads, setLeads] = useState<LeadRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(0);
+  const [news, setNews] = useState<NewLead[]>([]);
+  const [newsError, setNewsError] = useState(false);
+  const [closed, setClosed] = useState<{ leads: LeadRow[]; more: number } | null>(null);
+  const [showClosed, setShowClosed] = useState(false);
+  const [error, setError] = useState<Oops | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [told, setTold] = useState<Told | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const run = useRef(0);
+  const seen = useRef<LeadRow[]>([]);
+  const website = useRef<NewLead[]>([]);
+
   const load = useCallback(async () => {
-    const r = await call<{ leads: LeadRow[] }>('/leads');
-    if (r.ok) { setLeads(r.data.leads); setError(null); } else setError(r.error);
-    setNow(Date.now());
-  }, []);
+    const n = ++run.current;
+    const [a, b, c] = await Promise.all([
+      call<{ leads: LeadRow[]; more?: number }>('/leads'), call<{ leads: NewLead[] }>('/leads/new'),
+      showClosed ? call<{ leads: LeadRow[]; more?: number }>('/leads?closed=1') : null,
+    ]);
+    // An older answer never replaces a newer one: it would show a page as it was before it was changed.
+    if (n !== run.current) return a.ok ? a.data.leads : null;
+    const at = Date.now();
+    setNow(at);
+    setNewsError(!b.ok);
+    if (b.ok) { website.current = b.data.leads; setNews(b.data.leads); }
+    if (c?.ok) setClosed({ leads: c.data.leads, more: c.data.more ?? 0 });
+    setError(!a.ok ? oops(a) : c && !c.ok ? oops(c) : null);
+    if (!a.ok) return null;
+    const fresh = a.data.leads;
+    // A card with half-typed prices must not just vanish.
+    const typing = !!list.current?.querySelector('form');
+    const gone = typing ? seen.current.filter((l) => !fresh.some((x) => x.id === l.id)) : [];
+    if (gone.length) setNotice(gone.map((l) => whatChanged(l, undefined)).join(' '));
+    seen.current = fresh;
+    setLeads((prev) => arrange(prev, fresh, typing, at));
+    setMore(a.data.more ?? 0);
+    return fresh;
+  }, [showClosed]);
   useEffect(() => {
-    const first = window.setTimeout(() => void load());
-    const id = window.setInterval(() => { if (!document.hidden) void load(); }, 30_000);
-    window.addEventListener('focus', load);
-    return () => { window.clearTimeout(first); window.clearInterval(id); window.removeEventListener('focus', load); };
+    const again = () => void load();
+    const first = window.setTimeout(again);
+    const id = window.setInterval(() => { if (!document.hidden) again(); }, 30_000);
+    window.addEventListener('focus', again);
+    return () => { window.clearTimeout(first); window.clearInterval(id); window.removeEventListener('focus', again); };
   }, [load]);
   useEffect(() => { document.title = 'Leads · Westrom Group'; }, []);
-  const lastLook = (l: LeadRow) => l.opened.at(-1)?.t ?? 0;
+
+  const goTo = useCallback((id: string) => {
+    const el = document.getElementById(cardId(id));
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }, []);
+  const made = async (m: Made) => {
+    const now = (await load())?.find((l) => l.id === m.id);
+    const state = now ? stateOf(now, Date.now()) : m.status;
+    // Without its card there is no link to show, so do not promise one.
+    if (now) setTold({ id: m.id, text: madeSay(m.name, state, m.added), sheet: m.calling ? 'open' : 'shut', state }); else setNotice(`${m.name}’s page was saved, but the list did not load. Load this page again to see it.`);
+  };
+  const already = async (from: NewLead) => {
+    const id = (await load(), website.current.find((n) => n.id === from.id)?.pageId);
+    const page = seen.current.find((l) => l.id === id);
+    if (page) { const state = stateOf(page, Date.now()); setTold({ id: page.id, text: alreadySay(page.name, state), sheet: state === 'open' ? 'shut' : 'open', state }); } else setNotice('Someone here already made a page for them, so nothing was made twice. Load this page again to see it.');
+  };
+  const row = (l: LeadRow) => (
+    <Row key={l.id} lead={l} now={now} phone={news.find((n) => n.pageId === l.id || (pageOf(n, [l]) && n.phone))?.phone ?? null} told={told?.id === l.id ? told : null}
+      shared={shared} say={(text, state, sheet) => { setTold(text ? { id: l.id, text, sheet, state } : null); setNotice(null); }} onClosed={() => { setTold(null); setNotice(`${l.name}’s page is closed. You can open it again under Closed pages.`); }} />
+  );
+  const shared = { leads: leads ?? [], now, onMade: made, onAlready: already, reload: load, goTo };
 
   return (
     <Frame label="Leads" who={who} menu={menu} watchKey={String(leads?.length)}>
-      <section className="lx-jon" data-tone="paper" id="top">
+      <main className="lx-jon lx-desk" data-tone="paper" id="top">
         <h1 className="mx-headline">One address, <em>one page.</em></h1>
-        <Maker leads={leads ?? []} onMade={load} />
-        {error && <p className="pf-alert" role="alert">{error}</p>}
-        {leads && leads.length > 0 && (
-          <>
-            <h2 className="mx-group-head">Who opened what</h2>
-            <ul className="lx-leads">{[...leads].sort((a, b) => Number(b.status === 'draft') - Number(a.status === 'draft') || lastLook(b) - lastLook(a)).map((l) => <Row key={l.id} lead={l} now={now} onChanged={load} />)}</ul>
-          </>
-        )}
-      </section>
+        <p className="mx-sr" role="status">{told?.text}</p>
+        {error && <p className="pf-alert" role="alert">{error.out ? 'You are signed out.' : error.text}{leads ? ' What you see here may be old.' : ''} {error.out
+          // The same address with the sign-in form on it; after signing in the desk is back.
+          ? <button type="button" className="mx-link" onClick={() => window.location.reload()}>Sign in</button>
+          : <button type="button" className="mx-link" onClick={() => void load()}>Try again</button>}</p>}
+        <FromWebsite news={news} {...shared} />
+        {newsError && !error && <p className="lx-muted">The leads from the website did not load.</p>}
+        <h2 className="mx-group-head">From an address</h2>
+        <Maker {...shared} />
+        <div ref={list}>
+          {leads && <h2 className="mx-group-head">Who opened what</h2>}
+          <p className={notice ? 'lx-notice' : undefined} role="status">{notice}</p>
+          {!leads && !error && <p className="lx-muted" role="status">Loading the pages.</p>}
+          {leads?.length === 0 && <p className="lx-muted">No drafts or open pages right now. The next one you make shows here.</p>}
+          {leads && leads.length > 0 && <ul className="lx-leads">{leads.map(row)}</ul>}
+          {more > 0 && <p className="lx-muted">These are the {leads?.length} newest. {more} older {more === 1 ? 'page is' : 'pages are'} not shown.</p>}
+          {leads && <button type="button" className="mx-link lx-more" aria-expanded={showClosed} onClick={() => { setShowClosed((v) => !v); setClosed(null); }}>{showClosed ? 'Hide closed pages' : 'Closed pages'}</button>}
+          {showClosed && (closed
+            ? closed.leads.length ? <><ul className="lx-leads is-closed">{closed.leads.map(row)}</ul>{closed.more > 0 && <p className="lx-muted">{closed.more} older {closed.more === 1 ? 'one is' : 'ones are'} not shown.</p>}</> : <p className="lx-muted" role="status">No closed pages.</p>
+            : <p className="lx-muted" role="status">Loading the closed pages.</p>)}
+        </div>
+      </main>
     </Frame>
   );
 }
 
-/* ---------------- One lead ---------------- */
+/* ---------------- One page ---------------- */
 
-function CopyLink({ token }: { token: string }) {
-  const [done, setDone] = useState(false);
+function CopyLink({ token, name }: { token: string; name: string }) {
+  const [done, setDone] = useState<'copied' | 'by hand' | null>(null);
   const box = useRef<HTMLInputElement>(null);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(linkOf(token)); } catch { box.current?.select(); document.execCommand('copy'); }
-    setDone(true); window.setTimeout(() => setDone(false), 2500);
+    let ok = true;
+    try { await navigator.clipboard.writeText(linkOf(token)); } catch { box.current?.select(); ok = document.execCommand('copy'); }
+    setDone(ok ? 'copied' : 'by hand'); if (ok) window.setTimeout(() => setDone(null), 2500);
   };
   return (
     <span className="lx-copy">
-      <label className="mx-sr" htmlFor={`link-${token}`}>The page's link</label>
+      <label className="mx-sr" htmlFor={`link-${token}`}>The link to {name}’s page</label>
       <input ref={box} id={`link-${token}`} readOnly value={linkOf(token)} onFocus={(e) => e.currentTarget.select()} />
-      <button type="button" className="mx-btn" onClick={copy}>{done ? <><Check size={16} aria-hidden="true" /> Copied</> : <><Copy size={16} aria-hidden="true" /> Copy the link</>}</button>
+      <button type="button" className="mx-btn" onClick={() => void copy()}>{done === 'copied' ? <><Check size={16} aria-hidden="true" /> Copied</> : <><Copy size={16} aria-hidden="true" /> Copy the link</>}</button>
+      <span role="status" className={done === 'by hand' ? 'lx-small' : 'mx-sr'}>{done === 'by hand' ? 'It did not copy. Press and hold the link to copy it.' : done && 'Link copied.'}</span>
     </span>
   );
 }
 
-function Row({ lead, now, onChanged }: { lead: LeadRow; now: number; onChanged: () => Promise<void> }) {
-  const [editing, setEditing] = useState(false);
-  const [sure, setSure] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const change = async (body: object) => { const r = await call(`/leads/${lead.id}`, body); if (!r.ok) { setError(r.error); return false; } setError(null); await onChanged(); return true; };
-  const state = lead.status === 'draft' ? 'Draft' : lead.status === 'expired' ? 'Link ended' : undefined;
+type Doing = 'prices' | 'email' | 'close' | { do: 'off'; i: number; address: string; version: number } | { do: 'fix'; i: number } | null;
+
+function Row({ lead, now, phone, told, shared, say, onClosed }: { lead: LeadRow; now: number; phone: string | null; told: Told | null; shared: Shared; say: (text: string | null, state: State, sheet?: Told['sheet']) => void; onClosed: () => void }) {
+  const { reload, goTo } = shared;
+  const [doing, setDoing] = useState<Doing>(null);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Oops | null>(null);
+  const sheet = useRef<HTMLDetailsElement>(null);
+  const state = stateOf(lead, now), open = state === 'open';
+  const pricing = doing === 'prices', at = doing && typeof doing === 'object' ? doing : null;
+  const inForm = pricing || at?.do === 'fix', said = told?.state === state;
+  const first = lead.name.split(' ')[0];
+
+  // Something was just done to this page: bring the person here, the call sheet open when a call is next.
+  useEffect(() => {
+    if (!told) return;
+    if (told.sheet && sheet.current) sheet.current.open = told.sheet === 'open';
+    goTo(told.id);
+  }, [told, goTo]);
+
+  const shut = () => { setDoing(null); setError(null); };
+  /** Every change goes out with the version on screen. Someone was faster: nothing is saved, and the card shows what is there now. */
+  const change = async (body: object, after: () => void) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    const r = await call<{ status: string; version: number }>(`/leads/${lead.id}`, { version: lead.version, ...body });
+    if (r.ok) { setDoing(null); setMore(false); await reload(); after(); } else {
+      // No answer can also mean saved: what is there now decides, and the version stops a second save.
+      const fresh = r.code === 'changed' || r.status === 404 || !r.status ? await reload() : null;
+      const there = fresh?.find((l) => l.id === lead.id);
+      // The price form says itself what changed under it.
+      const saysIt = pricing && !!there && !samePage(lead, there);
+      setError(saysIt ? null : r.code === 'changed' || r.status === 404 ? { text: `Nothing was saved. ${whatChanged(lead, there)}` } : oops(r));
+      if (r.code === 'changed' && !pricing) setDoing(null);
+    }
+    setBusy(false);
+  };
+  const offered = offeredEmail(lead.opened, lead.email);
+  const saveEmail = (email: string) => change({ email }, () => say(email ? 'The email is saved.' : 'The email was taken off.', state));
+  const openWord = state === 'draft' ? 'Check the prices and open' : 'Open it again';
+
   return (
-    <LeadCard name={lead.name} line={lead.homes.map((h) => h.address).join(' · ')} log={lead.opened} now={now} state={state}>
-      <details className="lx-call">
+    <LeadCard id={cardId(lead.id)} name={lead.name} line={lead.homes.map((h) => `${h.address}, ${h.city}\u00a0${h.zip}`).join(' · ')} log={lead.opened} now={now} state={STATE_WORD[state]} phone={phone}>
+      {said && <p className="lx-said"><Check size={18} aria-hidden="true" /> {told.text}</p>}
+      {said && open && !inForm && <div className="lx-send"><CopyLink token={lead.token} name={lead.name} /></div>}
+      <details ref={sheet} className="lx-call">
         <summary>Before you call</summary>
         {lead.homes.map((h) => (
-          <div key={h.address} className="lx-call-home">
+          <div key={`${h.address}${h.zip}`} className="lx-call-home">
             {lead.homes.length > 1 && <h4>{h.address}</h4>}
             <Facts h={h} lead={lead.name} />
           </div>
         ))}
-        <h4>Ask</h4>
-        <ol>{lead.homes[0].questions.map((q) => <li key={q}>{q}</li>)}</ol>
+        {lead.homes[0] && <><h4>Ask</h4><ol>{lead.homes[0].questions.map((q) => <li key={q}>{q}</li>)}</ol></>}
       </details>
-      {(editing || lead.status === 'draft') && (
-        <PriceForm key={JSON.stringify(lead.homes.map((h) => [h.address, h.fast, h.wait]))} homes={lead.homes} button={lead.status === 'draft' ? 'Prices are right, open the page' : 'Save the prices'}
-          onSave={async (prices) => { if (await change({ prices, ...(lead.status === 'draft' ? { status: 'open' } : {}) })) setEditing(false); }} />
+      {doing === 'email' ? <EmailForm email={lead.email} busy={busy} onSave={(e) => void saveEmail(e)} onCancel={shut} /> : (phone || lead.email) && (
+        <p className="lx-contact">
+          {phone && <a className="mx-link" href={telOf(phone)}>{phoneSay(phone)}</a>}
+          {lead.email && <a className="mx-link" href={`mailto:${lead.email}`}>{lead.email}</a>}
+        </p>
       )}
-      {error && <p className="pf-alert" role="alert">{error}</p>}
+      {offered && doing !== 'email' && <p className="lx-muted">With a question they gave <b>{offered}</b>. <button type="button" className="mx-link" disabled={busy} onClick={() => void saveEmail(offered)}>{lead.email ? 'Use this one instead' : 'Save it as their email'}</button></p>}
+      {pricing && (
+        <Pinned lead={{ ...lead, status: state }} hold={busy} onCancel={shut}>
+          <Pricing homes={lead.homes} busy={busy} button={open ? 'Save the prices' : 'Prices are right, open the page'} onCancel={shut}
+            onSave={(p) => void change(pricesBody(lead.version, p, !open), () => (open ? say('The new prices are on their page.', 'open') : say(madeSay(lead.name, 'open'), 'open', 'shut')))} />
+        </Pinned>
+      )}
+      {at?.do === 'fix' && (
+        <Pinned lead={{ ...lead, status: state }} hold={false} onCancel={shut}>
+          {lead.homes[at.i] && <FixHome {...shared} fix={{ lead: { ...lead, status: state }, index: at.i }} onStop={shut}
+            onMade={async () => { setDoing(null); setMore(false); await reload(); say('The home is corrected.', state); }} />}
+        </Pinned>
+      )}
+      <Alarm o={error} />
       <div className="lx-lead-foot">
-        {lead.status === 'open' && <CopyLink token={lead.token} />}
-        {lead.status === 'expired' && <button type="button" className="mx-btn" onClick={() => void (async () => { if (await change({ status: 'closed' })) await change({ status: 'open' }); })()}>Open it again</button>}
-        {lead.status !== 'expired' && <a className="mx-link" href={`/portfolio/lead/${lead.token}`} target="_blank" rel="noopener">See their page</a>}
-        {lead.status === 'open' && <button type="button" className="mx-link" onClick={() => setEditing((v) => !v)}>{editing ? 'Cancel' : 'Change the prices'}</button>}
-        {sure ? <span className="lx-sure">Their link stops working. <button type="button" className="mx-link" onClick={() => void change({ status: 'closed' })}>Close it</button> <button type="button" className="mx-link" onClick={() => setSure(false)}>Keep it</button></span>
-          : <button type="button" className="mx-link" onClick={() => setSure(true)}>Close the page</button>}
+        {at?.do === 'off' ? (
+          <Sure text={`${at.address} comes off ${first}’s page.`} yes="Take it off" busy={busy} onYes={() => void change({ version: at.version, removeHome: at.i }, () => say(`${at.address} is off their page.`, state))} onNo={shut} />
+        ) : doing === 'close' ? (
+          <Sure text={open ? `${first}’s link stops working.` : 'It moves to the closed pages.'} busy={busy} onYes={() => void change({ status: 'closed' }, onClosed)} onNo={shut} />
+        ) : (
+          <>
+            {open && !said && !inForm && <CopyLink token={lead.token} name={lead.name} />}
+            {!open && !inForm && <button type="button" className={`mx-btn${state === 'draft' ? '' : ' is-quiet'}`} disabled={busy} aria-label={`${openWord}: ${lead.name}`} onClick={() => { shut(); say(null, state); setDoing('prices'); }}>{openWord}</button>}
+            {(open || state === 'draft') && <a className="mx-link" href={`/portfolio/lead/${lead.token}`} target="_blank" rel="noopener">See their page</a>}
+            {!doing && <button type="button" className="mx-link" aria-expanded={more} aria-label={`Change something on ${lead.name}’s page`} onClick={() => setMore((v) => !v)}>Change <ChevronDown size={16} aria-hidden="true" className={more ? 'is-up' : ''} /></button>}
+            {!doing && more && (
+              <span className="lx-change">
+                {open && <button type="button" className="mx-link" disabled={busy} onClick={() => { shut(); say(null, state); setDoing('prices'); }}>Change the prices</button>}
+                <button type="button" className="mx-link" disabled={busy} onClick={() => { shut(); setDoing('email'); }}>{lead.email ? 'Change the email' : 'Add their email'}</button>
+                {state !== 'closed' && lead.homes.map((h, i) => <button key={`${h.address}${h.zip}`} type="button" className="mx-link" disabled={busy} onClick={() => { shut(); say(null, state); setDoing({ do: 'fix', i }); }}>Correct {lead.homes.length > 1 ? h.address : 'the home'}</button>)}
+                {state !== 'closed' && lead.homes.length > 1 && lead.homes.map((h, i) => <button key={`${h.address}${h.zip}`} type="button" className="mx-link" disabled={busy} onClick={() => { shut(); setDoing({ do: 'off', i, address: h.address, version: lead.version }); }}>Take {h.address} off</button>)}
+                {state !== 'closed' && <button type="button" className="mx-link" disabled={busy} onClick={() => { shut(); setDoing('close'); }}>Close {state === 'draft' ? 'the draft' : 'the page'}</button>}
+              </span>
+            )}
+          </>
+        )}
       </div>
     </LeadCard>
   );
 }
 
-function Facts({ h, lead }: { h: LeadRow['homes'][number]; lead: string }) {
+function Sure({ text, yes = 'Close it', busy, onYes, onNo }: { text: string; yes?: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const no = useRef<HTMLButtonElement>(null);
+  useEffect(() => { no.current?.focus(); }, []);
+  return <span className="lx-sure" role="group" aria-label={text}>{text} <button type="button" className="mx-link" disabled={busy} onClick={onYes}>{busy ? 'One moment' : yes}</button> <button ref={no} type="button" className="mx-link" disabled={busy} onClick={onNo}>Keep it</button></span>;
+}
+
+function EmailForm({ email, busy, onSave, onCancel }: { email: string | null; busy: boolean; onSave: (email: string) => void; onCancel: () => void }) {
+  const [v, setV] = useState(email ?? '');
+  const [bad, setBad] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { box.current?.focus(); }, []);
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const t = v.trim();
+    if (t && !isEmail(t)) { setBad(true); box.current?.focus(); return; }
+    if (t === (email ?? '')) onCancel(); else onSave(t);
+  };
+  return (
+    <form className="lx-email" noValidate onSubmit={send}>
+      <label className="mx-edit-field"><span>Their email</span><input ref={box} type="email" inputMode="email" autoComplete="off" value={v} aria-invalid={bad} onChange={(e) => { setV(e.target.value); setBad(false); }} />
+        {bad ? <small className="lx-bad" role="alert">Check the email. It looks like name@example.com.</small> : <small>Answers to their questions go here.{email ? ' Leave it empty to take it off.' : ''}</small>}</label>
+      <p className="lx-ways"><button className="mx-btn" disabled={busy}>{busy ? 'Saving' : 'Save the email'}</button><button type="button" className="mx-link" disabled={busy} onClick={onCancel}>Cancel</button></p>
+    </form>
+  );
+}
+
+function Facts({ h, lead }: { h: LeadHomeRow; lead: string }) {
   const s = h.sheet;
-  if (!s) return <p>The county file has nothing on this home, so there is no owner or value to check.</p>;
   // The county writes "Last First": does any word of the lead's name appear on the deed?
-  const onDeed = lead.toLowerCase().split(/\s+/).some((w) => w.length > 2 && (s.owner ?? '').toLowerCase().includes(w));
+  const onDeed = !!s && lead.toLowerCase().split(/\s+/).some((w) => w.length > 2 && (s.owner ?? '').toLowerCase().includes(w));
   const facts: [string, string][] = [
-    ['On the deed', `${s.owner}${onDeed ? '' : ` (not ${lead}: ask who owns it)`}`],
-    ['Owned since', s.deed ? fmtDate(s.deed, { month: 'long', year: 'numeric' }) : 'The county does not say'],
-    ['Lives', s.livesThere || s.homestead ? 'Likely in this home' : s.ownerAddress ?? 'Not known'],
-    ['County value', h.valueCents ? money(h.valueCents) : 'Not known'],
-    ['Other homes', s.otherCount ? `${s.otherCount} more in Tarrant County under the same name` : 'None in Tarrant County under the same name'],
+    ...(s ? [
+      ['On the deed', `${s.owner ?? 'Not known'}${onDeed ? '' : ` (not ${lead}: ask who owns it)`}`],
+      ['Owned since', s.deed ? fmtDate(s.deed, { month: 'long', year: 'numeric' }) : 'The county does not say'],
+      ['Lives', s.livesThere || s.homestead ? 'Likely in this home' : s.ownerAddress ?? 'Not known'],
+      ['County value', h.valueCents ? money(h.valueCents) : 'Not known'],
+      ['Other homes', s.otherCount === null ? 'Not known' : s.otherCount ? `${s.otherCount} more in Tarrant County under the same name` : 'None in Tarrant County under the same name'],
+    ] as [string, string][] : []),
+    ['Prices here', `${money(h.fast.rentCents)} in ${h.fast.days} days, or ${money(h.wait.rentCents)} in ${h.wait.days}`],
   ];
   return (
     <>
+      {!s && <p className="lx-muted">The county file has nothing on this home, so there is no owner or value to check.</p>}
       <dl>{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {s.others.length > 0 && <details><summary>See {s.others.length === s.otherCount ? 'them' : `${s.others.length} of them`}</summary><ul>{s.others.map((o) => <li key={o}>{o}</li>)}</ul></details>}
+      {s && s.others.length > 0 && <details><summary>See {s.others.length === s.otherCount ? 'them' : `${s.others.length} of them`}</summary><ul>{s.others.map((o) => <li key={o}>{o}</li>)}</ul></details>}
     </>
   );
 }
 
-/* ---------------- The two prices ---------------- */
-
-const dollars = (s: Speed | null) => (s ? String(Math.round(s.rentCents / 100)) : '');
-const speedOf = (rent: string, days: string): Speed => ({ rentCents: Math.round(Number(rent.replace(/[^\d.]/g, '')) * 100), days: Number(days) });
-
-function PriceFields({ v, on }: { v: Form; on: (p: Partial<Form>) => void }) {
-  const one = (name: string, rent: 'fastRent' | 'waitRent', days: 'fastDays' | 'waitDays') => (
-    <fieldset className="lx-price">
-      <legend>{name}</legend>
-      <label>Rent <span><i>$</i><input required inputMode="numeric" value={v[rent]} onChange={(e) => on({ [rent]: e.target.value })} /></span></label>
-      <label>Days <span><input required inputMode="numeric" value={v[days]} onChange={(e) => on({ [days]: e.target.value })} /></span></label>
-    </fieldset>
-  );
-  return <div className="lx-prices">{one('Rent it fast', 'fastRent', 'fastDays')}{one('Wait for more', 'waitRent', 'waitDays')}</div>;
-}
-interface Form { fastRent: string; fastDays: string; waitRent: string; waitDays: string }
-
-/** Every home of a page in one form: one button saves them all. */
-function PriceForm({ homes, button, onSave }: { homes: { address: string; fast: Speed; wait: Speed }[]; button: string; onSave: (prices: { index: number; fast: Speed; wait: Speed }[]) => Promise<void> }) {
-  const [v, setV] = useState<Form[]>(homes.map(({ fast, wait }) => ({ fastRent: dollars(fast), fastDays: String(fast.days), waitRent: dollars(wait), waitDays: String(wait.days) })));
+/**
+ * A form about a page keeps what is typed through every refresh. When someone
+ * else changes the homes or the prices meanwhile it says so, and starts over
+ * from what is there now instead of saving over it.
+ */
+function Pinned({ lead, hold, onCancel, children }: { lead: LeadRow; /** Our own change is on its way. */ hold: boolean; onCancel: () => void; children: ReactNode }) {
+  const [was, setWas] = useState(lead);
+  if (hold || samePage(was, lead)) return children;
   return (
-    <form className="lx-edit" onSubmit={(e) => { e.preventDefault(); void onSave(v.map((f, index) => ({ index, fast: speedOf(f.fastRent, f.fastDays), wait: speedOf(f.waitRent, f.waitDays) }))); }}>
-      {homes.map((h, i) => (
-        <div key={h.address}>
-          {homes.length > 1 && <h4>{h.address}</h4>}
-          <PriceFields v={v[i]} on={(p) => setV(v.map((f, n) => (n === i ? { ...f, ...p } : f)))} />
-        </div>
-      ))}
-      <button className="mx-btn">{button}</button>
-    </form>
-  );
-}
-
-/* ---------------- Making a page ---------------- */
-
-function Maker({ leads, onMade }: { leads: LeadRow[]; onMade: () => Promise<void> }) {
-  const [q, setQ] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [look, setLook] = useState<Look | null>(null);
-  const [pick, setPick] = useState<CountyHome | null>(null);
-  const [made, setMade] = useState<{ token: string; name: string } | null>(null);
-
-  const find = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy('Reading the county file'); setError(null); setMade(null); setLook(null); setPick(null);
-    const r = await call<Look>('/leads/look', { address: q });
-    setBusy(null);
-    if (!r.ok) { setError(r.error); return; }
-    setLook(r.data);
-    setPick(r.data.countySays === 'found' ? r.data.homes[0] : null);
-  };
-  return (
-    <div className="lx-maker">
-      <form className="lx-ask" onSubmit={find}>
-        <MapPin size={20} aria-hidden="true" />
-        <label className="mx-sr" htmlFor="lx-addr">Address with ZIP</label>
-        <input id="lx-addr" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Address, city and ZIP" autoComplete="off" />
-        <button className="mx-btn" disabled={!q.trim() || !!busy}>{busy ? 'Looking' : 'Find it'}</button>
-      </form>
-      <p className="lx-status" role="status">{busy && `${busy}. A few seconds.`}</p>
-      {error && <p className="pf-alert" role="alert">{error}</p>}
-      {made && <div className="lx-made"><p><Check size={18} aria-hidden="true" /> <b>{made.name}’s page is open.</b> Send them this link.</p><CopyLink token={made.token} /></div>}
-      {look?.countySays === 'several' && !pick && (
-        <div className="lx-choose">
-          <p><b>Which one is it?</b></p>
-          {look.homes.map((h) => <button key={h.account} type="button" onClick={() => setPick(h)}><b>{h.address}{h.city && `, ${h.city}`}</b><small>{[h.owner, h.sqft && `${h.sqft.toLocaleString()} sq ft`, h.yearBuilt && `built ${h.yearBuilt}`].filter(Boolean).join(' · ')}</small></button>)}
-        </div>
-      )}
-      {look && (pick || look.countySays === 'none' || look.countySays === 'off') && (
-        <Details key={`${look.place.address}${pick?.account ?? ''}`} place={look.place} home={pick} says={look.countySays} leads={leads}
-          onDone={async (m) => { setLook(null); setPick(null); setQ(''); setMade(m); await onMade(); }} />
-      )}
+    <div className="lx-edit">
+      <p className="pf-alert" role="alert">{whatChanged(was, lead)} Nothing you typed was saved.</p>
+      <p className="lx-ways"><button type="button" className="mx-btn" onClick={() => setWas(lead)}>Show it as it is now</button><button type="button" className="mx-link" onClick={onCancel}>Cancel</button></p>
     </div>
   );
 }
 
-function Details({ place, home, says, leads, onDone }: { place: Place; home: CountyHome | null; says: Look['countySays']; leads: LeadRow[]; onDone: (m: { token: string; name: string }) => Promise<void> }) {
-  const [whose, setWhose] = useState('');
-  const [f, setF] = useState({ name: '', email: '', city: home?.city ?? place.city, beds: '', baths: '', sqft: home?.sqft ? String(home.sqft) : '', yearBuilt: home?.yearBuilt ? String(home.yearBuilt) : '' });
-  const [prices, setPrices] = useState<Form>({ fastRent: '', fastDays: '20', waitRent: '', waitDays: '35' });
-  const [near, setNear] = useState<Prices['nearby']>([]);
-  const [suggested, setSuggested] = useState(false);
-  const touched = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Suggest again when the size or the bedrooms change, until a price is typed by hand.
-  useEffect(() => {
-    if (!Number(f.sqft)) return;
-    let live = true;
-    const id = window.setTimeout(() => void call<Prices>('/leads/prices', { zip: place.zip, sqft: f.sqft, beds: f.beds }).then((r) => {
-      if (!live || !r.ok) return;
-      setNear(r.data.nearby);
-      const { fast, wait } = r.data;
-      if (touched.current || !fast || !wait) return;
-      setSuggested(true);
-      setPrices({ fastRent: dollars(fast), fastDays: String(fast.days), waitRent: dollars(wait), waitDays: String(wait.days) });
-    }), 350);
-    return () => { live = false; window.clearTimeout(id); };
-  }, [place.zip, f.sqft, f.beds]);
-
-  const make = async (e: FormEvent) => {
+/** Every home of a page in one form: one button saves them all. */
+function Pricing({ homes, busy, button, onSave, onCancel }: { homes: LeadHomeRow[]; busy: boolean; button: string; onSave: (prices: ReturnType<typeof good>) => void; onCancel: () => void }) {
+  const [v, setV] = useState<PriceForm[]>(() => homes.map((h) => formOf(h.fast, h.wait)));
+  const [wrong, setWrong] = useState<(Wrong<keyof PriceForm> & { i: number }) | null>(null);
+  const [sureOf, setSureOf] = useState<{ said: string; key: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const key = JSON.stringify(v), asked = sureOf?.key === key;
+  useEffect(() => { form.current?.querySelector('input')?.focus(); }, []);
+  useEffect(() => { if (wrong) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
+  const send = (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true); setError(null);
-    const body = { address: home?.address ?? place.address, city: f.city, zip: place.zip, account: home?.account, beds: f.beds, baths: f.baths, sqft: f.sqft, yearBuilt: f.yearBuilt, fast: speedOf(prices.fastRent, prices.fastDays), wait: speedOf(prices.waitRent, prices.waitDays) };
-    const to = leads.find((l) => l.id === whose);
-    const r = to ? await call(`/leads/${to.id}`, { home: body }) : await call<{ token: string }>('/leads', { name: f.name, email: f.email, home: body });
-    setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
-    await onDone(to ? { token: to.token, name: to.name } : { token: (r.data as { token: string }).token, name: f.name });
+    if (busy) return;
+    const read = v.map(readPrices), i = read.findIndex((r) => 'error' in r);
+    if (i >= 0) { setWrong({ ...(read[i] as Wrong<keyof PriceForm>), i }); return; }
+    const p = good(read);
+    const odd = p.map((x, n) => oddPrice(x, homes[n].fast.rentCents)).filter(Boolean).join(' ');
+    if (odd && !asked) { setSureOf({ said: odd, key }); return; }
+    onSave(p);
   };
-  const input = (k: keyof typeof f, label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="mx-edit-field"><span>{label}</span><input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} autoComplete="off" {...more} /></label>
-  );
-  const rents = near.map((n) => n.rentCents);
   return (
-    <form className="lx-details" onSubmit={make}>
-      <h2 className="lx-h">{home?.address ?? place.address}</h2>
-      <p className="lx-muted">{home ? `The county has it under ${home.owner}.` : says === 'none' ? 'The Tarrant County file does not have it, so type what you know.' : 'The county file did not answer, so type what you know.'}</p>
-      <div className="mx-edit">
-        {leads.length > 0 && (
-          <label className="mx-edit-field is-wide"><span>Whose page?</span>
-            <select value={whose} onChange={(e) => setWhose(e.target.value)}><option value="">A new lead</option>{leads.map((l) => <option key={l.id} value={l.id}>Add to {l.name}’s page</option>)}</select>
-          </label>
-        )}
-        {!whose && <>{input('name', 'Their name', { required: true, autoFocus: true })}{input('email', 'Their email, if you have it', { type: 'email' })}</>}
-        {!home?.city && input('city', 'City', { required: true })}
-        {input('beds', 'Bedrooms', { inputMode: 'numeric' })}{input('baths', 'Baths', { inputMode: 'decimal' })}
-        {input('sqft', 'Size, sq ft', { inputMode: 'numeric' })}{input('yearBuilt', 'Year built', { inputMode: 'numeric' })}
-      </div>
-      <PriceFields v={prices} on={(p) => { touched.current = true; setPrices({ ...prices, ...p }); }} />
-      <p className="lx-muted">{suggested ? 'A start from our own rents nearby. ' : ''}Check both prices and days against your market report: the page gives them as yours.</p>
-      {near.length > 0 && (
-        <details className="lx-near"><summary>{near.length} of our homes nearby rent for {money(Math.min(...rents))} to {money(Math.max(...rents))}</summary>
-          <table className="lx-table"><tbody>{near.map((n, i) => <tr key={i}><td>{n.street}</td><td>{n.sqft ? `${n.sqft.toLocaleString()} sq ft` : ''}</td><td>{money(n.rentCents)}</td></tr>)}</tbody></table>
-        </details>
-      )}
-      {error && <p className="pf-alert" role="alert">{error}</p>}
-      <button className="mx-btn" disabled={busy}>{busy ? 'Making it, a few seconds' : whose ? 'Add this home' : 'Make the page'} <ArrowRight size={16} aria-hidden="true" /></button>
+    <form ref={form} className="lx-edit" noValidate onSubmit={send}>
+      {homes.map((h, i) => (
+        <div key={`${h.address}${h.zip}`} role="group" aria-label={h.address}>
+          <h4>{h.address}, {h.city} {h.zip}</h4>
+          <PriceFields v={v[i]} bad={wrong?.i === i ? wrong : null} on={(p) => { setWrong(null); setV(v.map((f, n) => (n === i ? { ...f, ...p } : f))); }} />
+        </div>
+      ))}
+      <p className="lx-muted">Check the ZIP, and check the prices against your market report: the page gives them as yours.</p>
+      {asked && !busy && <p className="pf-alert" role="alert">{sureOf.said} Is that right? Change it, or press the button again.</p>}
+      <p className="lx-ways"><button className="mx-btn" disabled={busy}>{busy ? 'Saving' : asked ? `Yes, it is right. ${button}` : button}</button><button type="button" className="mx-link" disabled={busy} onClick={onCancel}>Cancel</button></p>
     </form>
   );
 }
+const good = (read: ReturnType<typeof readPrices>[]) => read.filter((r) => !('error' in r)) as Exclude<ReturnType<typeof readPrices>, Wrong<keyof PriceForm>>[];

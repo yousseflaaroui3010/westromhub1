@@ -1,9 +1,14 @@
-/** The little portraits on "Who to ask" and on a lead's team: drawn by the job, never a real person's likeness. */
+import { useState } from 'react';
+
+/** The faces on "Who to ask" and on a lead's team: the person's own photo, or a portrait drawn by the job when there is none. */
 export type FaceKind = 'jon' | 'leasing' | 'manager' | 'repairs' | 'accounting' | 'desk';
 
 const HUE: Record<FaceKind, string> = { jon: '#c38b2c', leasing: '#3f6187', manager: '#6a4c7a', repairs: '#b4532f', accounting: '#2f7a55', desk: '#2f6f6a' };
 
-export function Face({ who }: { who: FaceKind }) {
+export function Face({ who, photo }: { who: FaceKind; photo?: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  // No alt text: the name is always written next to it.
+  if (photo && broken !== photo) return <img className="mx-face is-photo" src={photo} alt="" width={64} height={64} decoding="async" onError={() => setBroken(photo)} />;
   return (
     <svg className="mx-face" viewBox="0 0 64 64" aria-hidden="true" stroke="#1b1d22" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
       <circle cx="32" cy="32" r="31" fill={HUE[who]} stroke="none" opacity=".18" />
