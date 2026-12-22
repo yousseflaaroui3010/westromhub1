@@ -1,5 +1,7 @@
 /* The lead's page and what Westrom sees of it. Same map, tokens and type as map/map.css. */
 
+/* The muted ink is 3.3:1 on paper; small text here needs 4.5:1. */
+.lx, .lx-jon { --ink-3: #66635b; }
 .lx { padding-top: 26px; }
 .lx-h { font-family: var(--serif); font-size: clamp(30px, 4vw, 44px); font-weight: 400; line-height: 1.05; letter-spacing: -0.02em; }
 .lx-muted { margin-top: 8px; font-size: 15px; color: var(--ink-2); }
@@ -16,10 +18,19 @@
   .mx-hub-head.has-picture { display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: 44px; align-items: center; max-width: 900px; text-align: left; }
   .has-picture > * { grid-column: 2; }
   .has-picture > .lx-homes { grid-column: 1 / -1; justify-self: center; margin-bottom: 26px; }
-  .has-picture > .lx-hero { grid-column: 1; grid-row: 2 / span 4; width: 100%; margin: 0; }
+  .has-picture > .lx-hero { grid-column: 1; grid-row: 2 / span 5; width: 100%; margin: 0; }
   .has-picture > .mx-chips { justify-content: flex-start; margin-top: 18px; }
   .has-picture > .mx-hello { align-self: end; }
 }
+@media (max-width: 760px) { .mx-hub-head.has-picture { display: flex; flex-direction: column; align-items: center; } }
+/* In the page it comes before the headline (one slot for the picture and this); on screen it stands under the estimate. */
+.has-picture > .lx-jonsays { order: 1; }
+.has-picture > .mx-chips { order: 2; }
+.lx-homes { max-width: 100%; }
+.lx-homes button { min-height: 44px; overflow-wrap: anywhere; }
+.lx-hub-foot { position: relative; margin: -86px auto 0; padding: 0 16px 34px; text-align: center; }
+.lx-hub-foot .mx-ask { margin-top: 0; }
+.lx-hub-foot .lx-foot { justify-content: center; max-width: 440px; margin: 4px auto 0; text-align: left; }
 .lx-pic { width: 100%; aspect-ratio: 4 / 3; border-radius: 26px; overflow: hidden; }
 
 /* Your home */
@@ -30,7 +41,7 @@
 .lx-check { min-height: 116px; margin-top: 26px; padding: 18px; border-radius: 18px; background: #fff; border: 1px solid var(--rule); font-size: 15.5px; color: var(--ink-2); }
 .lx-check b { color: var(--ink); }
 .lx-check p { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.lx-check svg { color: var(--mx-paid); }
+.lx-check svg { flex: none; color: var(--mx-paid); }
 .lx-check div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 
 /* The rent */
@@ -56,15 +67,16 @@
 .lx-you { transition: transform 0.45s var(--ease); pointer-events: none; }
 .lx-you circle { fill: var(--hue); stroke: #fff; stroke-width: 3; }
 .lx-plot .lx-you text { font-size: 15px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+.lx-youline { stroke: var(--hue); stroke-width: 3; stroke-dasharray: 8 6; transition: d 0.45s var(--ease); }
 .lx-tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 14px); padding: 7px 11px; border-radius: 10px; background: var(--ink); color: var(--paper); font-size: 13px; white-space: nowrap; pointer-events: none; }
 .lx-chart details { margin-top: 8px; font-size: 14px; color: var(--ink-2); }
-.lx-chart summary { cursor: pointer; font-weight: 600; }
+.lx-chart summary { width: fit-content; min-height: 44px; padding: 10px 0; cursor: pointer; font-weight: 600; }
 .lx-table { width: 100%; max-width: 420px; margin-top: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .lx-table th { font-size: 12.5px; font-weight: 600; text-align: left; color: #6b6860; }
 .lx-table th, .lx-table td { padding: 7px 0; border-bottom: 1px solid var(--rule); }
 .lx-table :is(th, td):not(:first-child) { text-align: right; }
 .lx-slide { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; margin-top: 24px; font-size: 15px; color: var(--ink-2); }
-.lx-slide input { width: 100%; height: 32px; accent-color: var(--hue); }
+.lx-slide input { width: 100%; height: 44px; accent-color: var(--hue); }
 .lx-slide output { min-width: 190px; text-align: right; font-variant-numeric: tabular-nums; }
 .lx-slide output b { color: var(--ink); font-size: 18px; }
 
@@ -84,10 +96,10 @@
 /* Papers */
 .lx-papers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .lx-papers.is-first { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.lx-papers button { display: flex; align-items: center; gap: 14px; width: 100%; height: 100%; padding: 14px 16px; border-radius: 18px; background: #fff !important; border: 1px solid var(--rule) !important; text-align: left; transition: transform 0.2s var(--ease), box-shadow 0.2s; }
-.lx-papers button:hover { transform: translateY(-2px); box-shadow: 0 14px 26px -18px rgba(0, 0, 0, 0.4); }
-.lx-papers.is-first button { padding: 20px 18px; }
-.lx-papers button > svg { flex: none; color: var(--ink-3); }
+.lx-papers a { color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 14px; width: 100%; height: 100%; padding: 14px 16px; border-radius: 18px; background: #fff !important; border: 1px solid var(--rule) !important; text-align: left; transition: transform 0.2s var(--ease), box-shadow 0.2s; }
+.lx-papers a:hover { transform: translateY(-2px); box-shadow: 0 14px 26px -18px rgba(0, 0, 0, 0.4); }
+.lx-papers.is-first a { padding: 20px 18px; }
+.lx-papers a > svg { flex: none; color: var(--ink-3); }
 .lx-sheet { flex: none; display: grid; place-items: center; width: 42px; height: 50px; border-radius: 5px 12px 5px 5px; background: #e3ebf3; color: var(--hue); }
 .lx-sheet.is-read { background: var(--mx-paid); color: #fff; animation: mx-stamp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 .lx-paper { flex: 1; min-width: 0; }
@@ -99,10 +111,11 @@
 .lx-ask:focus-within { border-color: var(--hue, var(--ink)); }
 .lx-ask > svg { flex: none; color: var(--ink-3); }
 .lx-ask input { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 18px; outline: none; }
-.lx-ask input::placeholder { color: #77746c; }
+.lx-ask input::placeholder { color: #66635b; }
 .lx-ask button:not(.mx-btn) { display: grid; place-items: center; width: 44px; height: 44px; }
 .lx-ask button:disabled { opacity: 0.45; }
-.lx-topics { margin-top: 18px; }
+.lx-topics { margin-top: 18px; padding: 4px; margin-inline: -4px; flex-wrap: wrap; }
+.lx-topics button { min-height: 44px; align-items: center; }
 .lx-faq { margin-top: 16px; }
 .lx-faq details { border-bottom: 1px solid var(--rule); animation: mx-up 0.35s var(--ease) both; }
 .lx-faq summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; font-size: 19px; font-weight: 600; cursor: pointer; list-style: none; }
@@ -111,10 +124,23 @@
 .lx-faq details[open] summary svg { rotate: 90deg; }
 .lx-faq p { max-width: 62ch; padding-bottom: 20px; font-size: 17px; line-height: 1.55; color: var(--ink-2); }
 .lx-faq a { color: var(--ink); font-weight: 650; }
+.lx-faq p:has(+ .lx-proof) { padding-bottom: 6px; }
+.lx-proof { display: flex; flex-wrap: wrap; gap: 0 18px; padding-bottom: 14px; }
+.lx-faq .lx-proof a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-underline-offset: 3px; }
+.lx-proof svg { flex: none; }
+.lx-face { flex: none; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+.lx .mx-team .mx-face { width: 64px; height: 64px; }
+.lx .mx-team-head > svg:last-child { flex: none; color: var(--ink-3); transition: rotate 0.2s; }
+.lx .mx-team-head[aria-expanded='true'] > svg:last-child { rotate: 90deg; }
+.lx .lx-job { font-weight: 600; color: var(--ink); }
+.lx-say { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 14px; border-radius: 14px 14px 14px 4px; background: var(--paper); font-size: 14.5px; color: var(--ink); text-decoration: none; }
+.lx-say:hover { background: var(--paper-2); }
+.lx .mx-btn { min-height: 44px; font-size: 15px; font-weight: 650; }
+.lx a.mx-btn { text-decoration: none; }
 .lx-person, .lx-sent { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px 18px; border-radius: 20px; background: #fff; border: 1px solid var(--rule); font-size: 15px; color: var(--ink-2); }
 .lx-person > span, .lx-sent > span { flex: 1; }
 .lx-person b, .lx-sent b { display: block; font-size: 17px; color: var(--ink); }
-.lx-person .mx-face { width: 48px; height: 48px; }
+.lx-person .mx-face { width: 64px; height: 64px; }
 .lx-sent { background: var(--mx-rv-bg); }
 .lx-sent svg { flex: none; color: var(--mx-rv); }
 .lx .mx-ask { margin-top: 26px; min-height: 44px; }
@@ -132,7 +158,7 @@
 .lx-tower button.is-now { background: #fff !important; }
 .lx-step { animation: mx-up 0.4s var(--ease) both; }
 .lx-step .lx-h { margin-top: 6px; }
-.lx-step dl { margin: 20px 0; }
+.lx-step dl { margin: 20px 0; min-height: 168px; }
 .lx-step dl div { display: grid; grid-template-columns: 54px 1fr; padding: 13px 0; border-top: 1px solid var(--rule); font-size: 17px; }
 .lx-step dt { color: #6b6860; }
 .lx-step dd { margin: 0; }
@@ -174,6 +200,8 @@
 @media (max-width: 760px) {
   .lx-home, .lx-start, .lx-papers, .lx-papers.is-first { grid-template-columns: minmax(0, 1fr); }
   .lx-facts, .lx-once { grid-template-columns: 1fr 1fr; }
+  .lx-homes { display: flex; flex-direction: column; align-self: stretch; border-radius: 26px; }
+  .lx-hub-foot { margin-top: -70px; }
   .lx-speeds { gap: 10px; }
   .lx-speed { padding: 16px 14px; }
   .lx-year small { display: block; }
@@ -184,6 +212,7 @@
   .lx-slide { grid-template-columns: 1fr auto; }
   .lx-slide input { grid-column: 1 / -1; grid-row: 2; }
   .lx-slide output { min-width: 0; }
+  .lx-table { max-width: none; }
   .lx-person { flex-wrap: wrap; }
   .lx-person > span { min-width: 60%; }
   .lx-ask { padding-left: 16px; }
@@ -193,7 +222,7 @@
   .lx-maker .lx-ask .mx-btn { width: 100%; justify-content: center; margin: 0 6px 6px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lx *, .lx-jon *, .lx-hero { animation: none !important; transition: none !important; }
+  .lx *, .lx-jon *, .lx-hero, .lx-jonsays { animation: none !important; transition: none !important; }
 }
 
 /* A real home: its street picture, Jon's sentence, the rooms question */
@@ -202,13 +231,23 @@
 .lx-photo small { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 6px; background: rgba(22, 23, 26, 0.72); color: #fff; font-size: 12px; }
 .lx-jonsays { margin: 26px 0 0; padding: 4px 0 4px 20px; border-left: 3px solid var(--hue); max-width: 68ch; }
 .lx-jonsays p { font-size: 16.5px; line-height: 1.55; color: var(--ink); }
-.lx-jonsays cite { display: block; margin-top: 6px; font-style: normal; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.lx-jonsays cite { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-style: normal; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.lx-jonsays cite :is(.lx-face, .mx-face) { width: 36px; height: 36px; }
+.lx-jonsays.is-hub { --hue: var(--mx-paid); margin-top: 18px; padding-block: 0; max-width: 56ch; text-align: left; animation: mx-up 0.8s 0.15s var(--ease) both; }
+.lx-jonsays.is-hub p { font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.lx-drawn > svg, .lx-drawn .pf-blob { display: block; width: 100%; height: 100%; }
+.lx-more { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.lx-again { margin-top: 28px; min-height: 48px; }
 .lx-room { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
 .lx-room input { width: 72px; height: 44px; padding: 0 10px; border: 1.5px solid #8f8b81; border-radius: 12px; background: #fff; font: inherit; font-size: 17px; }
-.lx-paper small i { margin-left: 6px; font-style: normal; color: #6b6860; white-space: nowrap; }
+.lx-paper small i { margin-left: 4px; font-style: normal; color: #6b6860; white-space: nowrap; }
 .lx-person { flex-wrap: wrap; }
 .lx-person > .pf-alert { flex-basis: 100%; }
 .lx-mail { flex: 1 1 260px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.lx-mail .mx-link { min-height: 44px; margin: 0; font-size: 14px; }
+p.lx-mail { flex-basis: 100%; font-weight: 450; color: var(--ink-2); overflow-wrap: anywhere; }
+.lx-mail input + .mx-link { display: flex; }
+.lx-person p.lx-mail b { display: inline; font-size: inherit; }
 .lx-mail input { display: block; width: 100%; height: 46px; margin-top: 5px; padding: 0 14px; border: 1.5px solid #8f8b81; border-radius: 12px; background: #fff; font: inherit; font-size: 16px; }
 .lx-staffbar { position: relative; z-index: 2; margin: 0; padding: 88px max(16px, 4vw) 10px; background: #fff4d6; font-size: 14.5px; text-align: center; color: #16171a; }
 
