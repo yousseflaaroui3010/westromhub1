@@ -58,7 +58,7 @@ function SignedIn() {
   const go = (label: string, to: string): MenuItem => ({ label, onClick: () => navigate(to) });
   const out: MenuItem = { label: 'Sign out', onClick: signOut, quiet: true };
   if (page === 'connect') return <ConnectClaude who={who} staff menu={[go('Leads', '/portfolio/leads'), out]} />;
-  if (page === 'leads') return <LeadsDesk who={who} menu={[go('All portfolios', '/portfolio'), go('Who answers', '/portfolio/team'), go('Use it from Claude', '/portfolio/connect'), out]} />;
+  if (page === 'leads') return <LeadsDesk who={who} menu={[go('All portfolios', '/portfolio'), go('Who answers', '/portfolio/team'), go('Use it from Claude or Grok', '/portfolio/connect'), out]} />;
   if (page === 'team') return <StaffTeam who={who} menu={[go('All portfolios', '/portfolio'), go('Leads', '/portfolio/leads'), out]} />;
   if (id) return <PortfolioPage id={id} me={me} who={who} onSignOut={signOut} />;
   if (me.user.staff) return <StaffPicker who={who} onSignOut={signOut} />;

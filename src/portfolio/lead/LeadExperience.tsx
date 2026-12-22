@@ -47,19 +47,12 @@ function arrows(e: KeyboardEvent<HTMLElement>) {
 
 const tel = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
 
-/** The person who answers: their photo, or a drawing when there is none. The name is always beside it. */
-function Portrait({ who, photo }: { who: Who; photo: string | null }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  if (!photo || broken === photo) return <Face who={who} />;
-  return <img className="lx-face" src={photo} alt="" width={64} height={64} onError={() => setBroken(photo)} />;
-}
-
 /** Jon's own words. They stand beside every rent estimate. */
 function JonSays({ team, className = '' }: { team: Person[]; className?: string }) {
   return (
     <blockquote className={`lx-jonsays ${className}`}>
       <p>{RESERVE}</p>
-      <cite><Portrait who="jon" photo={personOf(team, 'jon').photo} /> Jon Westrom</cite>
+      <cite><Face who="jon" photo={personOf(team, 'jon').photo} /> Jon Westrom</cite>
     </blockquote>
   );
 }
@@ -401,7 +394,7 @@ function TeamStop({ team, log }: { team: Person[]; log: Log }) {
           return (
             <li key={p.key} className={open === p.key ? 'is-on' : ''}>
               <button type="button" className="mx-team-head" aria-expanded={open === p.key} onClick={() => { if (open === p.key) { setOpen(null); return; } setOpen(p.key); log({ kind: 'person', key: p.key, label: p.name }); }}>
-                <Portrait who={p.key} photo={who.photo} /><span><b>{who.name}</b> {who.title && <small className="lx-job">{who.title}</small>} <small>{p.line}</small></span>
+                <Face who={p.key} photo={who.photo} /><span><b>{who.name}</b> {who.title && <small className="lx-job">{who.title}</small>} <small>{p.line}</small></span>
                 <ChevronRight size={18} aria-hidden="true" />
               </button>
               {open === p.key && (
@@ -498,7 +491,7 @@ function AskStop({ lead, team, log, onRead, live }: { lead: string; team: Person
       <div className="lx-faq" key={typed ? 'found' : topic}>{shown.map((a, i) => item(a, i === 0))}</div>
       {typed.length > 1 && (
         <form ref={card} className="lx-person" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <Portrait who={who.key} photo={person.photo} />
+          <Face who={who.key} photo={person.photo} />
           <span><b>{found.length ? 'Not what you meant?' : 'That one needs a person.'}</b>{person.name}{person.title && `, ${person.title.replace(/^./, (c) => c.toLowerCase())},`} can answer it.</span>
           {live && !live.canSend ? <a className="mx-btn" href={tel(person.phone)}><Phone size={16} aria-hidden="true" /> {callWords(person, team)}</a> : (
             <>
