@@ -215,7 +215,8 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     let others: { count: number; addresses: string[] } | null = null;
     if (r.account && d.county) {
       try {
-        rec = (await d.county.find({ address: h.address, city: null })).find((x) => x.account === r.account) ?? null;
+        // The same question the person was shown the answer to; then any city (a postal city is not always the county's).
+        for (const city of [h.city, null]) rec ??= (await d.county.find({ address: h.address, city })).find((x) => x.account === r.account) ?? null;
         if (rec) others = await d.county.others(rec.owner, rec.account);
       } catch (err) { countyFailed(err); }
     }
