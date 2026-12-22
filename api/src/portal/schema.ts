@@ -143,6 +143,22 @@ CREATE TABLE IF NOT EXISTS portal_lead_event (
   label          text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS portal_lead_event_lead ON portal_lead_event (lead_id, at);
+-- Claude, signed in as a staff member (portal/connector.ts). Only hashes of the code and tokens are kept.
+-- expires_at: the code's end until it is used, then the refresh token's.
+CREATE TABLE IF NOT EXISTS portal_connector (
+  id               uuid PRIMARY KEY,
+  user_id          bigint NOT NULL REFERENCES portal_user(id) ON DELETE CASCADE,
+  code_hash        text UNIQUE,
+  challenge        text NOT NULL,
+  redirect_uri     text NOT NULL,
+  access_hash      text UNIQUE,
+  access_expires   timestamptz,
+  refresh_hash     text UNIQUE,
+  old_refresh_hash text,
+  rotated_at       timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  expires_at       timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS portal_audit (
   id             bigserial PRIMARY KEY,
   at             timestamptz NOT NULL DEFAULT now(),

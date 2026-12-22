@@ -179,7 +179,7 @@ describe('making a page', () => {
       const d = await (await post('/leads', { name: 'Draft Person', draft: true, home: HOME }, STAFF)).json() as { id: string; token: string };
       expect((await get(`/lead/${d.token}`)).status).toBe(404);
       expect((await get(`/lead/${d.token}`, STAFF)).status).toBe(200);
-      await post(`/leads/${d.id}`, { prices: { index: 0, fast: { rentCents: 230_000, days: 18 }, wait: { rentCents: 240_000, days: 30 } }, status: 'open' }, STAFF);
+      await post(`/leads/${d.id}`, { prices: [{ index: 0, fast: { rentCents: 230_000, days: 18 }, wait: { rentCents: 240_000, days: 30 } }], status: 'open' }, STAFF);
       expect((await (await get(`/lead/${d.token}`)).json() as { homes: unknown[] }).homes[0]).toMatchObject({ fast: { rentCents: 230_000, days: 18 }, county: null, valueCents: null });
       await post(`/leads/${d.id}`, { status: 'closed' }, STAFF);
       expect((await get(`/lead/${d.token}`)).status).toBe(404);

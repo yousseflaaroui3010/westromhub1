@@ -15,7 +15,7 @@ import type { Context, Hono } from 'hono';
 import type { Sql } from '../db';
 import { apiError, logFailure } from '../http/errors';
 import { askNow, isTopic, teamOf, type QuestionSender } from './ask';
-import { CountyError, type County, type CountyRecord } from './county';
+import type { County, CountyRecord } from './county';
 import { normEmail } from './crypto';
 import type { Estimator, Lists } from './rentvine';
 import type { StreetView } from './streetview';
@@ -149,49 +149,46 @@ export interface LeadDeps {
 
 const EVENT_KINDS = new Set(['page', 'paper', 'price', 'question', 'person', 'fact']);
 
-export function mountLeads<E extends { Variables: { user: User | null } }>(app: Hono<E>, d: LeadDeps) {
+/** A refusal in plain words, for the person (or for Claude, who passes it on). */
+export type Refused = { error: string };
+export const refused = (v: unknown): v is Refused => !!v && typeof v === 'object' && 'error' in v;
+
+/** What staff can do with lead pages, for the desk (HTTP) and for the Claude connector (connector.ts). */
+export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'>) {
   const { sql } = d;
   const lists = async () => (await sql<{ data: Lists }[]>`SELECT data FROM portal_cache WHERE name = 'lists'`)[0]?.data ?? null;
+  const row = async (id: unknown) => (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id) ? (await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE id = ${id}`)[0] ?? null : null);
 
-  function staff(c: Context): { user: User } | { fail: Response } {
-    const user = c.get('user') as User | null;
-    if (!user) return { fail: apiError(c, 401, 'signed_out', 'Please sign in.') };
-    return user.staff ? { user } : { fail: apiError(c, 403, 'forbidden', 'Not allowed.') };
+  /** What the county says about an address. */
+  async function look(address: unknown) {
+    const place = parseAddress(word(address, 200));
+    if (!place) return { error: 'Type the whole address with its ZIP, like 77 Juniper Bend, Keller 76248.' };
+    let found: CountyRecord[] | null = null;
+    if (d.county) {
+      try { found = await d.county.find(place); }
+      catch (err) { console.error(`[leads] county read failed: ${err instanceof Error ? err.message.slice(0, 160) : 'error'}`); }
+    }
+    return {
+      place: { ...place, city: place.city || (found?.length === 1 ? found[0].city ?? '' : '') },
+      countySays: !found ? 'off' as const : found.length === 1 ? 'found' as const : found.length ? 'several' as const : 'none' as const,
+      homes: (found ?? []).map((r) => ({ account: r.account, address: titled(r.address), city: r.city, owner: titled(r.owner), sqft: r.sqft, yearBuilt: r.yearBuilt, pool: r.pool })),
+    };
   }
 
-  // ── Staff ──────────────────────────────────────────────────────────────
-
-  /** Look an address up before a page is made: what the county says, our rents nearby, a first pair of prices. */
-  app.post('/leads/look', async (c) => {
-    const s = staff(c); if ('fail' in s) return s.fail;
-    const hit = await d.limited(c, 'lead-look', s.user.id, 60, 3600_000); if (hit) return hit;
-    const b = await d.json(c);
-    const place = parseAddress(word(b?.address, 200));
-    if (!place) return apiError(c, 400, 'invalid', 'Type the whole address with its ZIP, like 77 Juniper Bend, Keller 76248.');
-    let found: CountyRecord[] = [];
-    let countySays: 'found' | 'several' | 'none' | 'off' = 'off';
-    if (d.county) {
-      try { found = await d.county.find(place); countySays = found.length === 1 ? 'found' : found.length ? 'several' : 'none'; }
-      catch (err) { logFailure(c, 'portal_county', err); if (!(err instanceof CountyError)) countySays = 'off'; }
-    }
-    const one = found.length === 1 ? found[0] : null;
-    return c.json({ place: { ...place, city: place.city || one?.city || '' }, countySays, homes: found.map((r) => ({ account: r.account, address: titled(r.address), city: r.city, owner: titled(r.owner), sqft: r.sqft, yearBuilt: r.yearBuilt, pool: r.pool })) });
-  });
-
   /** Prices to start from: the site's own estimator for this size, and the homes nearby it can be checked against. */
-  app.post('/leads/prices', async (c) => {
-    const s = staff(c); if ('fail' in s) return s.fail;
-    const b = await d.json(c);
-    const zip = word(b?.zip, 5), sqft = num(b?.sqft, 200, 20_000), beds = num(b?.beds, 0, 20);
-    if (!/^\d{5}$/.test(zip)) return apiError(c, 400, 'invalid', 'The ZIP is missing.');
+  async function prices(q: { zip: unknown; sqft: unknown; beds: unknown }): Promise<Refused | { nearby: NearRent[]; fast: Speed | null; wait: Speed | null }> {
+    const zip = word(q.zip, 5), sqft = num(q.sqft, 200, 20_000), beds = num(q.beds, 0, 20);
+    if (!/^\d{5}$/.test(zip)) return { error: 'The ZIP is missing.' };
     const e = d.estimate && sqft ? await d.estimate({ zip, sqft, beds: beds === null ? null : beds >= 5 ? '5+' : String(beds) }).catch(() => null) : null;
-    const fast = e ? tens(e.low) : null, wait = e ? Math.max(tens(e.high), tens(e.low) + 1000) : null;
-    return c.json({ nearby: rentsNear(await lists(), { zip, sqft, beds }), fast: fast && { rentCents: fast, days: FAST_DAYS }, wait: wait && { rentCents: wait, days: WAIT_DAYS } });
-  });
+    return {
+      nearby: rentsNear(await lists(), { zip, sqft, beds }),
+      fast: e ? { rentCents: tens(e.low), days: FAST_DAYS } : null, wait: e ? { rentCents: Math.max(tens(e.high), tens(e.low) + 1000), days: WAIT_DAYS } : null,
+    };
+  }
 
-  async function build(v: unknown): Promise<LeadHomeRow | string> {
+  async function build(v: unknown): Promise<LeadHomeRow | Refused> {
     const r = readHome(v);
-    if (typeof r === 'string') return r;
+    if (typeof r === 'string') return { error: r };
     const h = r.home;
     let rec: CountyRecord | null = null;
     let others: { count: number; addresses: string[] } | null = null;
@@ -208,70 +205,110 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     };
   }
 
-  app.post('/leads', async (c) => {
-    const s = staff(c); if ('fail' in s) return s.fail;
-    const hit = await d.limited(c, 'lead-make', s.user.id, 60, 3600_000); if (hit) return hit;
-    const b = await d.json(c);
+  /** A new page. Prices nobody has confirmed (a draft) are never open to the lead. */
+  async function make(b: Record<string, unknown> | null, status: 'draft' | 'open', userId: string) {
     const name = word(b?.name, 80), email = word(b?.email, 254) ? normEmail(b?.email) : null;
-    if (name.length < 2) return apiError(c, 400, 'invalid', 'Type the lead’s name.');
-    if (word(b?.email, 254) && !email) return apiError(c, 400, 'invalid', 'That email does not look right.');
+    if (name.length < 2) return { error: 'Type the lead’s name.' };
+    if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
     const home = await build(b?.home);
-    if (typeof home === 'string') return apiError(c, 400, 'invalid', home);
+    if (refused(home)) return home;
     const id = randomUUID(), token = randomBytes(16).toString('base64url');
-    // Prices nobody has confirmed (a draft) are never open to the lead.
-    const status = b?.draft === true ? 'draft' : 'open';
     await sql`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at)
-              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${s.user.id}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)})`;
-    await d.audit(c, 'lead_made', s.user.id, null, id);
-    return c.json({ ok: true, id, token, status });
-  });
+              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)})`;
+    return { id, token, status };
+  }
 
-  const byId = async (c: Context) => {
-    const id = c.req.param('id') ?? '';
-    return /^[0-9a-f-]{36}$/.test(id) ? (await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE id = ${id}`)[0] ?? null : null;
-  };
-
-  /** Add a second home, change the prices of one, open, close, or correct the name. */
-  app.post('/leads/:id', async (c) => {
-    const s = staff(c); if ('fail' in s) return s.fail;
-    const lead = await byId(c);
-    if (!lead) return apiError(c, 404, 'not_found', 'Not found.');
-    const b = await d.json(c);
+  /** Add a home (or correct the one already there), change prices, open, close, or set the email. */
+  async function change(lead: LeadRow, b: Record<string, unknown> | null) {
     let homes = lead.homes;
     if (b?.home !== undefined) {
-      if (homes.length >= 6) return apiError(c, 400, 'invalid', 'Six homes is the most one page holds.');
       const home = await build(b.home);
-      if (typeof home === 'string') return apiError(c, 400, 'invalid', home);
-      homes = [...homes.filter((h) => !(h.address === home.address && h.zip === home.zip)), home];
+      if (refused(home)) return home;
+      const same = (h: LeadHomeRow) => h.address.toLowerCase() === home.address.toLowerCase() && h.zip === home.zip;
+      homes = homes.some(same) ? homes.map((h) => (same(h) ? home : h)) : [...homes, home];
+      if (homes.length > 6) return { error: 'Six homes is the most one page holds.' };
     }
-    if (b?.prices !== undefined) {
-      const p = b.prices as Record<string, unknown>;
+    for (const p of Array.isArray(b?.prices) ? b.prices as Record<string, unknown>[] : []) {
       const i = num(p?.index, 0, homes.length - 1), fast = speed(p?.fast), wait = speed(p?.wait);
-      if (i === null || !fast || !wait || wait.rentCents <= fast.rentCents || wait.days <= fast.days) return apiError(c, 400, 'invalid', 'The patient price must be higher and take longer than the fast one.');
+      if (i === null || !fast || !wait || wait.rentCents <= fast.rentCents || wait.days <= fast.days) return { error: 'The patient price must be higher and take longer than the fast one.' };
       homes = homes.map((h, n) => (n === i ? { ...h, fast, wait } : h));
     }
     const status = b?.status === 'open' || b?.status === 'closed' ? b.status : lead.status;
     const email = b?.email === undefined ? lead.email : word(b.email, 254) ? normEmail(b.email) : null;
-    if (word(b?.email, 254) && !email) return apiError(c, 400, 'invalid', 'That email does not look right.');
+    if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
     const until = status === 'open' && lead.status !== 'open' ? new Date(d.now() + OPEN_DAYS * 86_400_000) : lead.expires_at;
-    await sql`UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now() WHERE id = ${lead.id}`;
-    await d.audit(c, status === lead.status ? 'lead_changed' : `lead_${status}`, s.user.id, null, lead.id);
-    return c.json({ ok: true, status });
-  });
+    // Only if nobody changed it meanwhile: a draft Claude edits must not be one a person just opened.
+    const done = await sql`UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now()
+                           WHERE id = ${lead.id} AND status = ${lead.status} RETURNING id`;
+    return done.length ? { status } : { error: 'Someone changed this page just now. Load it again.' };
+  }
 
-  app.get('/leads', async (c) => {
-    const s = staff(c); if ('fail' in s) return s.fail;
+  /** Every page that is not closed, with what was opened and the call sheet. */
+  async function list() {
     const rows = await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE status <> 'closed' ORDER BY created_at DESC LIMIT 100`;
     const events = rows.length ? await sql<(LeadEvent & { lead_id: string })[]>`
       SELECT lead_id, at, kind, key, label FROM (SELECT *, row_number() OVER (PARTITION BY lead_id ORDER BY at DESC, id DESC) AS n FROM portal_lead_event WHERE lead_id IN ${sql(rows.map((r) => r.id))}) e WHERE n <= 40 ORDER BY at, id` : [];
     const today = new Date(d.now());
-    return c.json({
-      leads: rows.map((r) => ({
-        id: r.id, token: r.token, name: r.name, email: r.email, status: r.expires_at.getTime() < d.now() ? 'expired' : r.status, made: r.created_at, until: r.expires_at,
-        homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, sqft: h.sqft, yearBuilt: h.yearBuilt, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
-        opened: events.filter((e) => e.lead_id === r.id).map((e) => ({ t: e.at.getTime(), kind: e.kind, key: e.key, label: e.label })),
-      })),
-    });
+    return rows.map((r) => ({
+      id: r.id, token: r.token, name: r.name, email: r.email, status: r.expires_at.getTime() < d.now() ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
+      homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, sqft: h.sqft, yearBuilt: h.yearBuilt, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
+      opened: events.filter((e) => e.lead_id === r.id).map((e) => ({ t: e.at.getTime(), kind: e.kind, key: e.key, label: e.label })),
+    }));
+  }
+
+  return { row, look, prices, make, change, list };
+}
+
+export function mountLeads<E extends { Variables: { user: User | null } }>(app: Hono<E>, d: LeadDeps) {
+  const { sql } = d;
+  const desk = leadDesk(d);
+
+  function staff(c: Context): { user: User } | { fail: Response } {
+    const user = c.get('user') as User | null;
+    if (!user) return { fail: apiError(c, 401, 'signed_out', 'Please sign in.') };
+    return user.staff ? { user } : { fail: apiError(c, 403, 'forbidden', 'Not allowed.') };
+  }
+  const no = (c: Context, r: Refused) => apiError(c, 400, 'invalid', r.error);
+
+  // ── Staff ──────────────────────────────────────────────────────────────
+
+  app.post('/leads/look', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    const hit = await d.limited(c, 'lead-look', s.user.id, 60, 3600_000); if (hit) return hit;
+    const r = await desk.look((await d.json(c))?.address);
+    return refused(r) ? no(c, r) : c.json(r);
+  });
+
+  app.post('/leads/prices', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    const b = await d.json(c);
+    const r = await desk.prices({ zip: b?.zip, sqft: b?.sqft, beds: b?.beds });
+    return refused(r) ? no(c, r) : c.json(r);
+  });
+
+  app.post('/leads', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    const hit = await d.limited(c, 'lead-make', s.user.id, 60, 3600_000); if (hit) return hit;
+    const b = await d.json(c);
+    const r = await desk.make(b, b?.draft === true ? 'draft' : 'open', s.user.id);
+    if (refused(r)) return no(c, r);
+    await d.audit(c, 'lead_made', s.user.id, null, r.id);
+    return c.json({ ok: true, ...r });
+  });
+
+  app.post('/leads/:id', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    const lead = await desk.row(c.req.param('id'));
+    if (!lead) return apiError(c, 404, 'not_found', 'Not found.');
+    const r = await desk.change(lead, await d.json(c));
+    if (refused(r)) return no(c, r);
+    await d.audit(c, r.status === lead.status ? 'lead_changed' : `lead_${r.status}`, s.user.id, null, lead.id);
+    return c.json({ ok: true, status: r.status });
+  });
+
+  app.get('/leads', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    return c.json({ leads: await desk.list() });
   });
 
   // ── The lead, by their link ────────────────────────────────────────────
