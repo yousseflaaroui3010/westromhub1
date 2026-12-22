@@ -50,11 +50,14 @@ export const POLICY_CHECKS = [
 export const TAX_YEAR = [
   { key: 'value', from: '01-01', to: '03-31', when: 'January 1', title: 'Your value is set', body: 'The appraisal district values every property as of January 1.' },
   { key: 'notice', from: '04-01', to: '05-15', when: 'April to May', title: 'Appraisal notices arrive', body: 'Check the new value. A rental can rise by at most 20% a year; a bigger jump means an automatic reduction.' },
-  { key: 'deadline', from: '05-15', to: '05-15', when: 'May 15', title: 'Protest deadline', body: 'May 15, or 30 days after your notice was mailed, whichever is later.' },
+  { key: 'deadline', from: '05-15', to: '05-15', when: 'May 15', title: 'Protest deadline', body: 'May 15, or 30 days after your notice was mailed, whichever is later. On a weekend, the next business day.' },
   { key: 'hearings', from: '05-16', to: '08-31', when: 'June to August', title: 'Reviews and hearings', body: 'An informal review with a staff appraiser, then the Appraisal Review Board if needed.' },
   { key: 'bills', from: '09-01', to: '12-31', when: 'October to November', title: 'Tax bills go out', body: 'Your county mails the bill based on the final value.' },
   { key: 'due', from: '01-01', to: '01-31', when: 'January 31', title: 'Taxes are due', body: 'Pay by January 31 to avoid penalty and interest.' },
 ] as const;
+
+/** The day in May a protest is due: the 15th, or the Monday after when it is a weekend (Texas Tax Code 41.44 and 1.06). */
+export const protestDay = (year: number) => { const w = new Date(Date.UTC(year, 4, 15)).getUTCDay(); return w === 6 ? 17 : w === 0 ? 16 : 15; };
 
 export type TaxPhase = (typeof TAX_YEAR)[number]['key'];
 
@@ -62,12 +65,13 @@ export type TaxPhase = (typeof TAX_YEAR)[number]['key'];
 export function taxPhase(today: Date): TaxPhase {
   const md = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   if (md <= '01-31') return 'due';
-  if (md === '05-15') return 'deadline';
+  const last = `05-${protestDay(today.getFullYear())}`;
+  if (md >= '05-15' && md <= last) return 'deadline';
   return TAX_YEAR.find((s) => s.key !== 'due' && s.key !== 'deadline' && md >= s.from && md <= s.to)?.key ?? 'value';
 }
 
 /** True from January 1 to May 15: the window in which an owner should look at their appraisal. */
 export const inProtestSeason = (today: Date) => {
   const m = today.getMonth() + 1, d = today.getDate();
-  return m < 5 || (m === 5 && d <= 15);
+  return m < 5 || (m === 5 && d <= protestDay(today.getFullYear()));
 };

@@ -117,6 +117,19 @@ const NOT_A_NAME = new Set(['AND', 'JR', 'SR', 'II', 'III', 'IV', 'MR', 'MRS', '
 /** The words of a name that say who it is: "June A. O'Sample, Jr" → JUNE, OSAMPLE. (The county also writes "O SAMPLE JUNE".) */
 const nameWords = (name: string) => [...new Set(name.normalize('NFD').replace(/[\u0300-\u036f'’‘`]/g, '').toUpperCase().replace(/^O (?=[A-Z]{2})/, 'O').split(/[^A-Z0-9]+/))].filter((w) => w.length > 1 && !NOT_A_NAME.has(w));
 
+/**
+ * The county's record of a home we already know, only when there is no doubt: the
+ * one home with that street line in its city whose size and year do not contradict
+ * ours, or the one built the same year with the same size (within 2%). `sure`: our
+ * record names the county; without it only the second will do. Null: say nothing rather than another home's value.
+ */
+export function certainHome(found: FoundHome[], home: { sqft: number | null; yearBuilt: number | null }, sure = true): FoundHome | null {
+  const fits = (r: FoundHome) => (!r.sqft || !home.sqft || Math.abs(r.sqft - home.sqft) <= home.sqft * 0.15) && (!r.yearBuilt || !home.yearBuilt || Math.abs(r.yearBuilt - home.yearBuilt) <= 5);
+  if (sure && found.length === 1 && found[0].cityMatches) return fits(found[0]) ? found[0] : null;
+  const same = found.filter((r) => r.yearBuilt !== null && r.yearBuilt === home.yearBuilt && r.sqft !== null && home.sqft !== null && Math.abs(r.sqft - home.sqft) <= home.sqft * 0.02);
+  return same.length === 1 ? same[0] : null;
+}
+
 export interface County {
   /**
    * Homes at this address, at most 12. With a city: the homes in it, and any the county has in no city, which nobody can rule out;

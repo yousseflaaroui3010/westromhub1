@@ -13,6 +13,7 @@
 //   market range                                        this repo's own Rentvine estimate index
 
 import type { Membership, Session } from './access';
+import type { Nearby } from './near';
 
 export type HouseStyle = 'ranch' | 'twostory' | 'cottage' | 'modern' | 'duplex';
 export type UnitStatus = 'occupied' | 'renewal' | 'vacant' | 'make-ready';
@@ -74,6 +75,10 @@ export interface Home {
   sqft: number | null;
   yearBuilt: number | null;
   hoa: string | null;
+  /** The county's own value (Tarrant so far). Null: not found for sure. */
+  tax?: { valueCents: number; year: string; account: string } | null;
+  /** An empty home: what our homes nearby rent for. */
+  near?: { homes: Nearby[]; sqft: number; rentCents: number | null };
   marketLowCents: number | null;
   marketHighCents: number | null;
   units: Unit[];
@@ -87,15 +92,16 @@ export interface Statement { id: string; period: string; incomeCents: number; ex
 export interface FeedItem { date: string; kind: 'update' | 'payment' | 'repair' | 'showing' | 'renewal' | 'document'; title: string; body: string; isNew?: boolean }
 /** The last 12 months from Rentvine's transactions (real portfolios). */
 export interface YearTotals { rentCents: number; otherInCents: number; ownerInCents: number; billsCents: number; feesCents: number; paidCents: number; lastPaid: string | null; months: number }
-export interface Repair { date: string; home: string | null; description: string | null; amountCents: number }
-export interface MeldItem { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean; home: string; days: number | null }
+export interface Repair { date: string; home: string | null; description: string | null; amountCents: number; /** The bill itself (real homes). */ href?: string; /** Given back. */ refund?: boolean }
+export interface MeldItem { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean; home: string; days: number | null; vendor?: string | null; /** The next booked visit. */ visit?: string | null }
 export interface Care { repairs: Repair[]; melds: MeldItem[]; meldsSetUp: boolean }
 export interface KeyDate { date: string; title: string; detail: string; href?: string; kind: 'tax' | 'insurance' | 'lease' | 'inspection' }
 
 /** One line of a month's money, with where it came from (the statement explainer). */
 export interface Entry {
   date: string;
-  kind: 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'deposit' | 'carried';
+  /** `passed`: a fee the tenant paid, which goes on to Westrom. */
+  kind: 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'passed' | 'paid' | 'deposit' | 'carried';
   sign: 1 | -1;
   amountCents: number;
   home: string | null;
@@ -170,7 +176,7 @@ export const PORTFOLIOS: Portfolio[] = [
     homes: [
       {
         id: 'h-412', address: '412 Larkspur Bend', city: 'Haslet', zip: '76052', county: 'Tarrant',
-        style: 'ranch', palette: 0, beds: 3, baths: 2, sqft: 1840, yearBuilt: 2004, hoa: 'Larkspur Meadows HOA',
+        style: 'ranch', palette: 0, beds: 3, baths: 2, sqft: 1840, yearBuilt: 2004, hoa: 'Larkspur Meadows HOA', tax: { valueCents: $(318_400), year: '2026', account: '00000412' },
         marketLowCents: $(2080), marketHighCents: $(2260),
         units: [{ label: null, status: 'occupied', rentCents: $(2150), payments: ['paid', 'paid', 'paid', 'paid', 'paid', 'paid'],
           lease: { tenants: ['Jordan Alexander Price', 'Samira Price'], start: '2026-08-01', end: '2027-07-31', depositCents: $(2150) } }],
@@ -178,7 +184,7 @@ export const PORTFOLIOS: Portfolio[] = [
       },
       {
         id: 'h-9', address: '9 Cedar Hollow Ct', city: 'Keller', zip: '76248', county: 'Tarrant',
-        style: 'twostory', palette: 1, beds: 4, baths: 2.5, sqft: 2610, yearBuilt: 2011, hoa: 'Cedar Hollow POA',
+        style: 'twostory', palette: 1, beds: 4, baths: 2.5, sqft: 2610, yearBuilt: 2011, hoa: 'Cedar Hollow POA', tax: { valueCents: $(486_900), year: '2026', account: '00000009' },
         marketLowCents: $(2850), marketHighCents: $(3050),
         units: [{ label: null, status: 'renewal', rentCents: $(2795), payments: ['paid', 'paid', 'late', 'paid', 'paid', 'paid'],
           lease: { tenants: ['Marcus Bell', 'Danielle Bell'], start: '2025-01-01', end: '2026-12-31', depositCents: $(2795) } }],
@@ -186,7 +192,8 @@ export const PORTFOLIOS: Portfolio[] = [
       },
       {
         id: 'h-2207', address: '2207 Mesquite Trail', city: 'Fort Worth', zip: '76179', county: 'Tarrant',
-        style: 'cottage', palette: 2, beds: 3, baths: 2, sqft: 1520, yearBuilt: 1972, hoa: null,
+        style: 'cottage', palette: 2, beds: 3, baths: 2, sqft: 1520, yearBuilt: 1972, hoa: null, tax: { valueCents: $(241_750), year: '2026', account: '00002207' },
+        near: { sqft: 1520, rentCents: $(1875), homes: [[1735, 1390, 3], [1790, 1460, 3], [1825, 1505, 3], [1860, 1540, 3], [1895, 1610, 3], [1950, 1700, 4], [1985, 1780, 4]].map(([rent, sqft, beds]) => ({ rentCents: $(rent), sqft, beds })) },
         marketLowCents: $(1790), marketHighCents: $(1940),
         units: [{ label: null, status: 'vacant', rentCents: $(1875), lease: null, payments: ['paid', 'paid', 'paid', 'paid', 'none', 'none'],
           listing: { daysOnMarket: 12, showings: 9, applications: 2, askingCents: $(1875), feedback: 'Loved the backyard and new floors. One asked about a fence for a large dog.' } }],
@@ -197,7 +204,7 @@ export const PORTFOLIOS: Portfolio[] = [
       },
       {
         id: 'h-518', address: '518 Saddle Club Dr', city: 'Saginaw', zip: '76131', county: 'Tarrant',
-        style: 'modern', palette: 3, beds: 3, baths: 2, sqft: 1690, yearBuilt: 2019, hoa: null,
+        style: 'modern', palette: 3, beds: 3, baths: 2, sqft: 1690, yearBuilt: 2019, hoa: null, tax: { valueCents: $(289_300), year: '2026', account: '00000518' },
         marketLowCents: $(1950), marketHighCents: $(2120),
         units: [{ label: null, status: 'occupied', rentCents: $(1995), payments: ['paid', 'paid', 'paid', 'paid', 'paid', 'paid'],
           lease: { tenants: ['Elena Ruiz'], start: '2024-03-01', end: '2025-02-28', monthToMonth: true, depositCents: $(1900) } }],
@@ -209,8 +216,8 @@ export const PORTFOLIOS: Portfolio[] = [
     care: {
       meldsSetUp: true,
       melds: [
-        { ref: 'M-1042', title: 'Leak under the kitchen sink', status: 'PENDING_VENDOR', priority: 'MEDIUM', opened: '2026-11-12', closed: null, open: true, home: '9 Cedar Hollow Ct', days: null },
-        { ref: 'M-1031', title: 'Garbage disposal not working', status: 'COMPLETE', priority: 'MEDIUM', opened: '2026-11-02', closed: '2026-11-04', open: false, home: '412 Larkspur Bend', days: 2 },
+        { ref: 'M-1042', title: 'Leak under the kitchen sink', status: 'PENDING_VENDOR', priority: 'MEDIUM', opened: '2026-11-12', closed: null, open: true, home: '9 Cedar Hollow Ct', days: null, vendor: 'Northside Plumbing', visit: '2026-11-18' },
+        { ref: 'M-1031', title: 'Garbage disposal not working', status: 'COMPLETE', priority: 'MEDIUM', opened: '2026-11-02', closed: '2026-11-04', open: false, home: '412 Larkspur Bend', days: 2, vendor: 'Lone Star Appliance Co.' },
         { ref: 'M-0988', title: 'AC not cooling upstairs', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-14', closed: '2026-07-14', open: false, home: '1100 Pecan Grove Ln', days: 0 },
         { ref: 'M-0954', title: 'Fence board loose', status: 'COMPLETE', priority: 'LOW', opened: '2026-05-20', closed: '2026-05-23', open: false, home: '2207 Mesquite Trail', days: 3 },
         { ref: 'M-0921', title: 'Water heater pilot out', status: 'COMPLETE', priority: 'HIGH', opened: '2026-03-03', closed: '2026-03-04', open: false, home: '412 Larkspur Bend', days: 1 },
@@ -234,7 +241,7 @@ export const PORTFOLIOS: Portfolio[] = [
       { date: '2026-12-02', kind: 'inspection', title: 'Renewal inspection', detail: '9 Cedar Hollow Ct' },
       { date: '2026-12-31', kind: 'lease', title: 'Lease ends', detail: '9 Cedar Hollow Ct: renewal offer out' },
       { date: '2027-03-14', kind: 'insurance', title: 'Insurance renews', detail: '412 Larkspur Bend: a good time to shop it', href: '/insurance' },
-      { date: '2027-05-15', kind: 'tax', title: 'Property tax protest deadline', detail: 'All 4 homes: check your appraisal notice', href: '/taxes' },
+      { date: '2027-05-17', kind: 'tax', title: 'Property tax protest deadline', detail: 'All 4 homes: check your appraisal notice', href: '/taxes' },
     ],
     documents: [
       { name: 'Management agreement 2026', kind: 'agreement', date: '2026-10-21' },
@@ -309,7 +316,7 @@ export const PORTFOLIOS: Portfolio[] = [
       { date: '2026-11-21', kind: 'inspection', title: 'Unit B listing photos', detail: '1100 Pecan Grove Ln' },
       { date: '2026-12-14', kind: 'lease', title: 'Lease ends', detail: '15 Lantana Ct: renewal offer out' },
       { date: '2027-01-31', kind: 'lease', title: 'Lease ends', detail: '3301 Bluestem Way' },
-      { date: '2027-05-15', kind: 'tax', title: 'Property tax protest deadline', detail: 'All 5 properties', href: '/taxes' },
+      { date: '2027-05-17', kind: 'tax', title: 'Property tax protest deadline', detail: 'All 5 properties', href: '/taxes' },
     ],
     documents: [
       { name: 'Management agreement 2026', kind: 'agreement', date: '2026-10-30' },

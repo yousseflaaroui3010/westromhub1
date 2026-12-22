@@ -6,7 +6,8 @@ import { MemoryStore } from '../security/store';
 import type { QuestionMail } from './ask';
 import type { County, CountyRecord } from './county';
 import { tokenHash } from './crypto';
-import { leadDesk, parseAddress, publicLead, questionsFor, readHome, rentsNear, type LeadHomeRow } from './leads';
+import { leadDesk, parseAddress, publicLead, questionsFor, readHome, type LeadHomeRow } from './leads';
+import { rentsNear } from './nearby';
 import type { Lists } from './rentvine';
 
 /* The county in miniature: invented people and homes. */
@@ -68,10 +69,10 @@ describe('making a page', () => {
   });
 
   it('never sends the staff sheet to the lead', () => {
-    const lead = { id: 'x', token: 't', name: 'June Sample', email: 'june@example.com', status: 'open', homes: [{ ...HOME, nearby: [{ street: 'Cedar Elm Dr', rentCents: 231_000, sqft: 1900, beds: 3 }], sheet: { owner: 'Sample June', ownerAddress: '9 Elsewhere St', others: ['12 Oak Ln'] } }] } as never;
+    const lead = { id: 'x', token: 't', name: 'June Sample', email: 'june@example.com', status: 'open', homes: [{ ...HOME, nearby: ['Cedar Elm Dr', 'Red Bud Trl', 'Pecan St'].map((street, i) => ({ street, rentCents: 231_000 + i, sqft: 1912, beds: 3, of: `p${i}` })), sheet: { owner: 'Sample June', ownerAddress: '9 Elsewhere St', others: ['12 Oak Ln'] } }] } as never;
     const out = JSON.stringify(publicLead(lead));
-    expect(out).not.toMatch(/Elsewhere|Oak|sheet|june@|Sample June|Cedar|street/);
-    expect(JSON.parse(out)).toMatchObject({ first: 'June', emailHint: 'j•••@example.com', homes: [{ nearby: [{ rentCents: 231_000, sqft: 1900, beds: 3 }] }] });
+    expect(out).not.toMatch(/Elsewhere|Oak|sheet|june@|Sample June|Cedar|street|1912|"of"/);
+    expect(JSON.parse(out)).toMatchObject({ first: 'June', emailHint: 'j•••@example.com', homes: [{ nearby: [{ rentCents: 231_000, sqft: 1900, beds: 3 }, { rentCents: 231_001 }, { rentCents: 231_002 }] }] });
     expect(JSON.parse(out)).not.toHaveProperty('hasEmail');
   });
 
@@ -152,8 +153,8 @@ describe('making a page', () => {
       expect(page).toMatchObject({ first: 'June', staff: false, homes: [{ county: 'Tarrant', valueCents: 35_620_000, ownedSince: 2009, sqft: 1985, pool: true }] });
       expect(page.team.map((t: { name: string }) => t.name)).toContain('Nathan');
       expect(JSON.stringify(page)).not.toMatch(/Denver|Elsewhere|Oak Ln|"sheet"|"account"/i);
-      // Our other clients: what their homes rent for, never which street. Staff keep the streets.
-      expect(page.homes[0].nearby).toEqual([{ rentCents: 231_000, sqft: 1900, beds: 3 }, { rentCents: 245_500, sqft: 2100, beds: 3 }]);
+      // Our other clients: only two homes nearby, so their rents are not shown at all. Staff see them, with the streets.
+      expect(page.homes[0].nearby).toEqual([]);
       expect(JSON.stringify(page)).not.toMatch(/Cedar|Red Bud|street/i);
       expect((await get('/lead/AAAAAAAAAAAAAAAAAAAAAA')).status).toBe(404);
       expect((await get('/lead/1')).status).toBe(404);

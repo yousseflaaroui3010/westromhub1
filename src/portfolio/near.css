@@ -1,0 +1,25 @@
+/* The nearby rents chart (NearRents.tsx). --hue is the station's. */
+.lx-chart { margin: 34px 0 0; padding: 20px; border-radius: 22px; background: #fff; border: 1px solid var(--rule); }
+.lx-chart figcaption { font-size: 15px; }
+.lx-plot { position: relative; margin-top: 10px; }
+.lx-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.lx-plot text { font-family: var(--sans); font-size: 13px; fill: #6b6860; font-variant-numeric: tabular-nums; }
+.lx-grid { stroke: rgba(22, 23, 26, 0.08); stroke-width: 1; }
+.lx-dot { fill: #8b909a; stroke: #fff; stroke-width: 2; transition: r 0.15s; }
+.lx-you { transition: transform 0.45s var(--ease); pointer-events: none; }
+.lx-you circle { fill: var(--hue); stroke: #fff; stroke-width: 3; }
+.lx-plot .lx-you text { font-size: 15px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+.lx-youline { stroke: var(--hue); stroke-width: 3; stroke-dasharray: 8 6; transition: d 0.45s var(--ease); }
+.lx-tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 14px); padding: 7px 11px; border-radius: 10px; background: var(--ink); color: var(--paper); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.lx-chart details { margin-top: 8px; font-size: 14px; color: var(--ink-2); }
+.lx-chart summary { width: fit-content; min-height: 44px; padding: 10px 0; cursor: pointer; font-weight: 600; }
+.lx-table { width: 100%; max-width: 420px; margin-top: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.lx-table th { font-size: 12.5px; font-weight: 600; text-align: left; color: #6b6860; }
+.lx-table th, .lx-table td { padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.lx-table :is(th, td):not(:first-child) { text-align: right; }
+@media (max-width: 760px) {
+  .lx-chart { padding: 16px 12px; }
+  .lx-plot text { font-size: 21px; }
+  .lx-plot .lx-you text { font-size: 23px; }
+  .lx-table { max-width: none; }
+}

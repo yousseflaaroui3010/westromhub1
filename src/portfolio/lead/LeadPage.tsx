@@ -4,7 +4,8 @@ import { Phone } from 'lucide-react';
 import { Frame } from '../Frame';
 import { call } from '../api';
 import { LeadExperience, type LeadSent, type LiveLead } from './LeadExperience';
-import { OFFICE, askBody, failure, type Lead, type Nearby, type Person, type Speed } from './lead';
+import { OFFICE, askBody, failure, type Lead, type Person, type Speed } from './lead';
+import type { Nearby } from '../near';
 
 /** What GET /api/portal/lead/:token answers (api/src/portal/leads.ts publicLead). */
 interface Answer {

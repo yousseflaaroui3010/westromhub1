@@ -30,7 +30,7 @@ import { connector } from './connector';
 import { mountLeads } from './leads';
 import { askNow, asTyped, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
 import { photoOf } from './photos';
-import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
+import { buildPortfolio, catalog, fileList, freshenLists, inTurnover, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
 /** Rentvine object type of a bill (its attached invoices are listed under it). */
 const BILL_TYPE = '5';
@@ -70,6 +70,10 @@ const CODE_MINUTES = 10;
 const CODE_TRIES = 5;
 const LISTS_FRESH_MS = 6 * 3600_000;
 const SNAPSHOT_FRESH_MS = 24 * 3600_000;
+/** A home changing tenants is read again within the hour. */
+const TURN_FRESH_MS = 55 * 60_000;
+/** After a read that failed, the saved page serves on; the next try waits this long. */
+const AFTER_ERROR_MS = 10 * 60_000;
 /** A read that has said 'building' this long, and is not running here, died with its process (a deploy or a crash). */
 const BUILD_STUCK_MS = 5 * 60_000;
 const MAX_IMAGE = 15 * 1024 * 1024;
@@ -178,10 +182,24 @@ export function portalRoutes(deps: PortalDeps) {
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
 
-  async function lists(api: RvApi): Promise<Lists> {
+  /** `turning`: leases and listings from the last hour are wanted, not only the whole lists of the last six. */
+  async function lists(api: RvApi, turning = false): Promise<Lists> {
     const cached = (await sql<{ data: Lists; fetched_at: Date }[]>`SELECT data, fetched_at FROM portal_cache WHERE name = 'lists'`)[0];
-    if (cached && cached.data.listings && cached.data.v === LISTS_VERSION && now() - cached.fetched_at.getTime() < LISTS_FRESH_MS) return cached.data;
-    const fresh = await loadLists(api);
+    if (cached && cached.data.listings && cached.data.v === LISTS_VERSION && now() - cached.fetched_at.getTime() < LISTS_FRESH_MS) {
+      const at = cached.data.leasesAt ?? cached.fetched_at.getTime();
+      if (!turning || now() - at < TURN_FRESH_MS) return cached.data;
+      try {
+        // A day earlier than the last read: Rentvine's day is not ours to the hour.
+        const newer = { ...await freshenLists(api, cached.data, new Date(at - 86_400_000).toISOString().slice(0, 10)), leasesAt: now() };
+        // fetched_at stays: the whole lists are still read again when their six hours are over.
+        await sql`UPDATE portal_cache SET data = ${sql.json(newer as never)} WHERE name = 'lists' AND date_trunc('milliseconds', fetched_at) = ${cached.fetched_at}`;
+        return newer;
+      } catch (err) {
+        console.error(`[portal] leases could not be refreshed, the saved ones serve: ${err instanceof Error ? err.message.slice(0, 160) : 'error'}`);
+        return cached.data;
+      }
+    }
+    const fresh = { ...await loadLists(api), leasesAt: now() };
     await sql`INSERT INTO portal_cache (name, data, fetched_at) VALUES ('lists', ${sql.json(fresh as never)}, now())
               ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`;
     await sql`INSERT INTO portal_cache (name, data, fetched_at) VALUES ('catalog', ${sql.json(catalog(fresh) as never)}, now())
@@ -190,6 +208,10 @@ export function portalRoutes(deps: PortalDeps) {
   }
 
   const building = new Set<string>();
+  /** One of the two API copies reads a portfolio again, not both. */
+  const claim = async (id: string) => (await sql`
+    UPDATE portal_snapshot SET state = 'building', started_at = ${new Date(now())} WHERE portfolio_id = ${id}
+      AND (state <> 'building' OR started_at IS NULL OR started_at < ${new Date(now() - BUILD_STUCK_MS)})`).count > 0;
   function rebuild(portfolioId: string, force = false) {
     if (building.has(portfolioId)) return;
     building.add(portfolioId);
@@ -200,7 +222,9 @@ export function portalRoutes(deps: PortalDeps) {
         await sql`INSERT INTO portal_snapshot (portfolio_id, state, started_at) VALUES (${portfolioId}, 'building', now())
                   ON CONFLICT (portfolio_id) DO UPDATE SET state = 'building', started_at = now(), error = NULL`;
         if (force) await sql`UPDATE portal_cache SET fetched_at = to_timestamp(0) WHERE name = 'lists'`;
-        const data = await buildPortfolio(api, await lists(api), portfolioId, deps.estimate, deps.melds ?? null);
+        // Staff's "Refresh from Rentvine" reads every home again; an hourly read keeps the quiet ones.
+        const before = force ? null : (await snapshot(portfolioId))?.data ?? null;
+        const data = await buildPortfolio(api, await lists(api, !!before && inTurnover(before)), portfolioId, deps.estimate, deps.melds ?? null, { county: deps.county ?? null, before, now: now() });
         await sql`UPDATE portal_snapshot SET state = 'ready', data = ${sql.json(data as never)}, fetched_at = now(), error = NULL WHERE portfolio_id = ${portfolioId}`;
       } catch (err) {
         const msg = err instanceof Error ? err.message.slice(0, 200) : 'Rentvine could not be read.';
@@ -394,8 +418,19 @@ export function portalRoutes(deps: PortalDeps) {
       if (!reading) rebuild(id);
       return c.json({ state: snap?.state === 'error' ? 'error' : 'building', error: snap?.state === 'error' ? snap.error : null, role: shown, permissions: PERMS_OF(shown), preview });
     }
-    if (stuck || (!reading && snap.fetched_at && (now() - snap.fetched_at.getTime() > SNAPSHOT_FRESH_MS || snap.data.v !== SNAPSHOT_VERSION))) rebuild(id);
-    await audit(c, preview ? `preview_${preview}` : 'view', user.id, id);
+    const old = !!snap.fetched_at && (now() - snap.fetched_at.getTime() > (inTurnover(snap.data) ? TURN_FRESH_MS : SNAPSHOT_FRESH_MS) || snap.data.v !== SNAPSHOT_VERSION);
+    const failed = snap.state === 'error' && !!snap.started_at && now() - snap.started_at.getTime() < AFTER_ERROR_MS;
+    let refreshing = reading;
+    if (stuck || (!reading && !failed && old)) {
+      // Not ours to read: the other copy has just started. Fresh facts are on their way either way.
+      if (await claim(id)) rebuild(id);
+      refreshing = true;
+    }
+    // The page asks again while it is being read: that is one visit. We check it ourselves, so `again` alone hides nothing.
+    const action = preview ? `preview_${preview}` : 'view';
+    const same = c.req.query('again') === '1' && (await sql`
+      SELECT 1 FROM portal_audit WHERE user_id = ${user.id} AND portfolio_id = ${id} AND action = ${action} AND at > now() - interval '15 minutes' LIMIT 1`).length > 0;
+    if (!same) await audit(c, action, user.id, id);
     const ledgerMeta = (await sql<{ fetched_at: Date }[]>`SELECT fetched_at FROM portal_cache WHERE name = 'ledger'`)[0];
     if (!ledgerMeta || now() - ledgerMeta.fetched_at.getTime() > LISTS_FRESH_MS) refreshLedger();
     const txs = (await sql<{ rows: Tx[] }[]>`SELECT rows FROM portal_ledger WHERE portfolio_id = ${id}`)[0]?.rows;
@@ -420,7 +455,7 @@ export function portalRoutes(deps: PortalDeps) {
     }
     const street = deps.streetView ? { none: new Set((await sql<{ home_id: string }[]>`SELECT home_id FROM portal_streetview WHERE portfolio_id = ${id}`).map((r) => r.home_id)) } : false as const;
     return c.json({
-      state: snap.state === 'building' ? 'refreshing' : 'ready', role: shown, permissions: PERMS_OF(shown), fetchedAt: snap.fetched_at, preview,
+      state: refreshing ? 'refreshing' : 'ready', role: shown, permissions: PERMS_OF(shown), fetchedAt: snap.fetched_at, preview,
       notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, street, ledger, explained),
     });
   });

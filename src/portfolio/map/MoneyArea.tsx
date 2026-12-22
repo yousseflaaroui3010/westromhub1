@@ -2,17 +2,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, BadgeCheck, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Image, Info, Phone, Printer, ScrollText, X } from 'lucide-react';
 import type { Portfolio } from '../data';
-import { fmtDate, fmtMonth, money } from '../ui';
+import { clock, fmtDate, fmtMonth, money } from '../ui';
 import { Empty, FilterBar, matches } from './areas';
 import { useSheet } from './useSheet';
-import { HANDOVER, KIND_LABEL, RESERVE_CENTS, addsUp, feeShare, totals, type BookMonth, type DocRef, type Kind, type Line } from './book';
+import { HANDOVER, KIND_LABEL, RESERVE_CENTS, addsUp, feeShare, payoutChange, totals, type BookMonth, type DocRef, type Kind, type Line, type PayoutChange, type PayoutStep } from './book';
 
-const KIND_ORDER: Kind[] = ['rent', 'late fee', 'added', 'fee', 'repair', 'deposit', 'payout', 'carried'];
+const KIND_ORDER: Kind[] = ['rent', 'late fee', 'added', 'fee', 'passed', 'repair', 'deposit', 'payout', 'carried'];
 /** The filter 'in' is everything that came in. */
 const inChip = (chip: string, kind: Kind) => (chip === 'all' ? true : chip === 'in' ? kind === 'rent' || kind === 'late fee' || kind === 'added' : kind === chip);
 const SEGMENTS = [
-  { key: 'fee', label: "Westrom's fee", cls: 'fee' },
-  { key: 'repair', label: 'Repairs', cls: 'repair' },
+  { key: 'fee', label: "Westrom's fees", cls: 'fee' },
+  { key: 'passed', label: 'Tenant fees, passed to Westrom', cls: 'passed' },
+  { key: 'repair', label: 'Repairs and bills', cls: 'repair' },
   { key: 'deposit', label: 'Tenant deposits', cls: 'deposit' },
   { key: 'payout', label: 'Paid to you', cls: 'payout' },
 ] as const;
@@ -46,6 +47,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
     .filter((l) => inChip(chip, l.kind) && (!home || l.home === home) && matches(query, l.label, l.home, l.ref, l.cents / 100, l.who))
     .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.date.localeCompare(b.date));
   const prevMonth = book[book.indexOf(m) - 1];
+  const change = payoutChange(book, book.indexOf(m), clock(portfolio).toISOString().slice(0, 10));
 
   const goMonth = (i: number) => { setIdx(i); setChip('all'); setHome(''); setQuery(''); setMath(false); setPicker(false); };
 
@@ -93,6 +95,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
             <p className="mx-answer-k">Paid to you</p>
             <p className="mx-answer-big">{unknownPay ? '—' : money(t.paidCents)}</p>
             <p className="mx-answer-sub">{payout ? `on ${fmtDate(payout.date, { month: 'long', day: 'numeric' })}` : unknownPay ? 'this month\'s payout is not on this page yet' : 'nothing was paid out this month'}</p>
+            {change && <Why change={change} month={m} onPick={(k) => { setChip(k); setHome(''); setQuery(''); }} />}
             {m.partial ? (
               <p className="mx-seal is-partial"><Info size={16} aria-hidden="true" /> {both ? 'Fees and repairs from before October 13 are not here yet.' : 'Fees and repairs from Propertyware are not here yet.'}</p>
             ) : (
@@ -138,8 +141,9 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
             chips={[
               { key: 'all', label: 'All', count: m.lines.length },
               { key: 'in', label: 'Came in', count: m.lines.filter((l) => inChip('in', l.kind)).length },
-              { key: 'fee', label: 'Fee', count: m.lines.filter((l) => l.kind === 'fee').length },
-              { key: 'repair', label: 'Repairs', count: m.lines.filter((l) => l.kind === 'repair').length },
+              { key: 'fee', label: "Westrom's fees", count: m.lines.filter((l) => l.kind === 'fee').length },
+              { key: 'passed', label: 'Tenant fees', count: m.lines.filter((l) => l.kind === 'passed').length },
+              { key: 'repair', label: 'Repairs and bills', count: m.lines.filter((l) => l.kind === 'repair').length },
               ...(m.lines.some((l) => l.kind === 'deposit') ? [{ key: 'deposit', label: 'Deposits', count: m.lines.filter((l) => l.kind === 'deposit').length }] : []),
               { key: 'payout', label: 'Paid to you', count: m.lines.filter((l) => l.kind === 'payout').length },
             ]}
@@ -154,7 +158,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
                     <i className={`mx-kind is-${l.kind.replace(' ', '-')}`} aria-hidden="true" />
                     <span className="mx-line-main">
                       <b>{l.label}</b>
-                      <small>{[l.home, l.who].filter(Boolean).join(' · ') || subline(l, m)}</small>
+                      <small>{l.kind === 'passed' ? [l.home, 'passed to Westrom'].filter(Boolean).join(' · ') : [l.home, l.who].filter(Boolean).join(' · ') || subline(l, m)}</small>
                     </span>
                     <span className="mx-line-date">{fmtDate(l.date, { month: 'short', day: 'numeric' })}</span>
                     <span className={`mx-line-amt${l.kind === 'carried' ? ' is-quiet' : l.sign > 0 ? ' is-in' : ''}`}>{signOf(l)}{money(l.cents, { cents: l.cents % 100 !== 0 })}</span>
@@ -187,6 +191,7 @@ const signOf = (l: Line) => (l.kind === 'carried' ? '' : l.sign > 0 ? '+' : '−
 
 const subline = (l: Line, m: BookMonth) => {
   if (l.kind === 'carried') return 'Already yours, so not counted again';
+  if (l.kind === 'passed') return 'Paid by the tenant, passed to Westrom';
   if (l.kind === 'payout') return l.sign < 0 ? 'To your bank account' : '';
   const share = l.kind === 'fee' && m.lines.filter((x) => x.kind === 'fee').length === 1 ? feeShare(m.lines) : null;
   return share === null ? '' : `${share}% of the rent collected`;
@@ -198,11 +203,69 @@ function Layer({ children }: { children: ReactNode }) {
   return createPortal(children, root);
 }
 
+/* ---------------- Why it differs from last month ---------------- */
+
+const STEP: Record<PayoutStep['key'], [less: string, more: string]> = {
+  tenants: ['Less came in from your tenants', 'More came in from your tenants'],
+  added: ['You added less money', 'You added more money'],
+  fee: ["More in Westrom's fees", "Less in Westrom's fees"],
+  repair: ['More spent on repairs and bills', 'Less spent on repairs and bills'],
+  deposit: ['More tenant deposits went out', 'Fewer tenant deposits went out'],
+  held: ['Timing, or money kept in your account', 'Timing, or money kept in your account'],
+  switch: ['Timing, and money carried over when we changed systems', 'Timing, and money carried over when we changed systems'],
+};
+const CHIP: Partial<Record<PayoutStep['key'], string>> = { tenants: 'in', added: 'in', fee: 'fee', repair: 'repair', deposit: 'deposit' };
+const said = (s: PayoutStep, last: string) => (s.refund ? (s.cents < 0 ? `A bill was refunded in ${last}` : 'A bill was refunded') : STEP[s.key][s.cents < 0 ? 0 : 1]);
+
+/** One line that answers it; open, last month's payout walks to this month's, step by step, to the cent. */
+function Why({ change, month, onPick }: { change: PayoutChange; month: BookMonth; onPick: (chip: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const { diffCents, steps, beforeCents, nowCents, before, paydays, running } = change;
+  const last = fmtDate(before.month, { month: 'long' });
+  // The biggest step in the direction the payout moved.
+  const main = steps.find((s) => Math.sign(s.cents) === Math.sign(diffCents));
+  // Two paydays in one month say more than any line.
+  const twice = paydays[0] !== paydays[1] && (diffCents < 0) === (paydays[0] > paydays[1]);
+  const times = (n: number) => `${n} ${n === 1 ? 'payout' : 'payouts'}`;
+  if (diffCents === 0 || !main) return <p className="mx-why is-same">The same as {last}.</p>;
+  const cents = diffCents % 100 !== 0;
+  const rows = steps.map((s, i) => { const from = steps.slice(0, i).reduce((sum, x) => sum + x.cents, beforeCents); return { ...s, from, to: from + s.cents }; });
+  const low = Math.min(0, ...rows.map((r) => r.to)), high = Math.max(beforeCents, ...rows.map((r) => r.to));
+  const at = (c: number) => ((c - low) / (high - low)) * 100;
+  const bar = (a: number, b: number, cls: string) => <span className="mx-step-track" aria-hidden="true"><i className={cls} style={{ left: `${at(Math.min(a, b))}%`, width: `${Math.max(0.8, at(Math.max(a, b)) - at(Math.min(a, b)))}%` }} /></span>;
+  return (
+    <div className="mx-why">
+      <button type="button" className="mx-why-q" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="mx-why-main"><b>{money(Math.abs(diffCents), { cents })} {diffCents < 0 ? 'less' : 'more'} than {last}{running && ' so far'}.</b> {twice ? `${last} had ${times(paydays[0])}, ${fmtDate(month.month, { month: 'long' })} ${times(paydays[1])}${running ? ' so far' : ''}.` : `${said(main, last)}${main.why ? `: ${main.why}` : ''}.`}</span>
+        <span className="mx-why-more">{open ? 'Hide' : 'Why'} <ChevronDown size={15} aria-hidden="true" /></span>
+      </button>
+      {open && (
+        <ol className="mx-steps">
+          <li className="is-end"><span className="mx-step-k">{fmtMonth(before.month, true)}</span>{bar(0, beforeCents, 'is-payout')}<b>{money(beforeCents, { cents: true })}</b></li>
+          {rows.map((s) => {
+            const inner = (
+              <>
+                <span className="mx-step-k">{said(s, last)}{s.why && <small>{s.why}</small>}</span>
+                {bar(s.from, s.to, s.cents < 0 ? 'is-down' : 'is-up')}
+                <b className={s.cents < 0 ? 'is-down' : 'is-up'}>{s.cents < 0 ? '−' : '+'}{money(Math.abs(s.cents), { cents: true })}</b>
+              </>
+            );
+            const chip = CHIP[s.key];
+            const has = chip && month.lines.some((l) => inChip(chip, l.kind));
+            return <li key={s.key}>{has ? <button type="button" onClick={() => onPick(chip)} title="Show these lines">{inner}</button> : <div>{inner}</div>}</li>;
+          })}
+          <li className="is-end"><span className="mx-step-k">{fmtMonth(month.month, true)}</span>{bar(0, nowCents, 'is-payout')}<b>{money(nowCents, { cents: true })}</b></li>
+        </ol>
+      )}
+    </div>
+  );
+}
+
 /* ---------------- Where the money went ---------------- */
 
 function Flow({ t, active, onPick, pending, share }: { t: ReturnType<typeof totals>; active: string; onPick: (k: string) => void; pending: boolean; share: number | null }) {
   const total = Math.max(1, t.inCents);
-  const parts = SEGMENTS.map((s) => ({ ...s, cents: s.key === 'fee' ? t.feeCents : s.key === 'repair' ? t.repairCents : s.key === 'deposit' ? t.depositCents : t.paidCents })).filter((s) => s.cents > 0);
+  const parts = SEGMENTS.map((s) => ({ ...s, cents: s.key === 'fee' ? t.feeCents : s.key === 'passed' ? t.passedCents : s.key === 'repair' ? t.repairCents : s.key === 'deposit' ? t.depositCents : t.paidCents })).filter((s) => s.cents > 0);
   const kept = t.inCents - parts.reduce((a, p) => a + p.cents, 0);
   return (
     <section className="mx-flow" aria-label="Where the money went">
@@ -259,6 +322,7 @@ function YearView({ book, onPick }: { book: BookMonth[]; onPick: (i: number) => 
             <span className="mx-year-bar" style={{ height: `${(pos(r.t.inCents) / max) * 100}%` }}>
               <i className="is-payout" style={{ flexGrow: pos(r.t.paidCents) }} />
               <i className="is-repair" style={{ flexGrow: pos(r.t.repairCents) }} />
+              <i className="is-passed" style={{ flexGrow: pos(r.t.passedCents) }} />
               <i className="is-fee" style={{ flexGrow: pos(r.t.feeCents) }} />
               {r.m.partial && <i className="is-pending" style={{ flexGrow: pos(r.t.netCents) }} />}
             </span>
@@ -275,8 +339,9 @@ function YearView({ book, onPick }: { book: BookMonth[]; onPick: (i: number) => 
       )}
       <ul className="mx-flow-legend is-static">
         <li><span><i className="is-payout" />Paid to you</span></li>
-        <li><span><i className="is-repair" />Repairs</span></li>
-        <li><span><i className="is-fee" />Westrom's fee</span></li>
+        <li><span><i className="is-repair" />Repairs and bills</span></li>
+        {rows.some((r) => r.t.passedCents > 0) && <li><span><i className="is-passed" />Tenant fees, passed to Westrom</span></li>}
+        <li><span><i className="is-fee" />Westrom's fees</span></li>
         {rows.some((r) => r.m.partial) && <li><span><i className="is-pending" />Fees and repairs <small>not here yet</small></span></li>}
       </ul>
     </section>
@@ -428,8 +493,9 @@ function DocViewer({ doc, line, portfolio, month, onClose }: { doc: DocRef; line
               <table>
                 <tbody>
                   <tr><td>Came in</td><td>{money(t.inCents, { cents: true })}</td></tr>
-                  <tr><td>Westrom's fee</td><td>−{money(t.feeCents, { cents: true })}</td></tr>
-                  <tr><td>Repairs</td><td>−{money(t.repairCents, { cents: true })}</td></tr>
+                  <tr><td>Westrom's fees</td><td>−{money(t.feeCents, { cents: true })}</td></tr>
+                  {t.passedCents > 0 && <tr><td>Tenant fees, passed to Westrom</td><td>−{money(t.passedCents, { cents: true })}</td></tr>}
+                  <tr><td>Repairs and bills</td><td>−{money(t.repairCents, { cents: true })}</td></tr>
                 </tbody>
                 <tfoot><tr><td>Paid to you</td><td>{money(t.paidCents, { cents: true })}</td></tr></tfoot>
               </table>
@@ -489,8 +555,9 @@ function ProofPack({ portfolio, month }: { portfolio: Portfolio; month: BookMont
         <tbody>
           {month.openingCents !== null && <tr><td>Started with</td><td>{money(month.openingCents, { cents: true })}</td></tr>}
           <tr><td>Came in</td><td>{money(t.inCents, { cents: true })}</td></tr>
-          <tr><td>Westrom's fee</td><td>−{money(t.feeCents, { cents: true })}</td></tr>
-          <tr><td>Repairs</td><td>−{money(t.repairCents, { cents: true })}</td></tr>
+          <tr><td>Westrom's fees</td><td>−{money(t.feeCents, { cents: true })}</td></tr>
+          {t.passedCents > 0 && <tr><td>Tenant fees, passed to Westrom</td><td>−{money(t.passedCents, { cents: true })}</td></tr>}
+          <tr><td>Repairs and bills</td><td>−{money(t.repairCents, { cents: true })}</td></tr>
           {t.depositCents !== 0 && <tr><td>Tenant deposits</td><td>−{money(t.depositCents, { cents: true })}</td></tr>}
           <tr><td>Paid to you</td><td>−{money(t.paidCents, { cents: true })}</td></tr>
           {month.closingCents !== null && <tr><td>Ended with</td><td>{money(month.closingCents, { cents: true })}</td></tr>}

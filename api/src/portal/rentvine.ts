@@ -8,7 +8,9 @@
 // cdn.rentvine.com). Every parser is defensive: a missing field becomes null,
 // never an exception, and only the fields the page shows are kept.
 
+import { certainHome, type County } from './county';
 import type { Meld, MeldReader } from './meld';
+import { currentLeases, rentsNear, shownNear, type PublicRent } from './nearby';
 
 export type Obj = Record<string, unknown>;
 
@@ -18,7 +20,7 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 8;
+export const SNAPSHOT_VERSION = 9;
 export const LISTS_VERSION = 3;
 
 /** A record's files as a list, whatever wrapper Rentvine answered with. */
@@ -88,6 +90,8 @@ export interface Lists {
   portfolios: PortfolioRow[]; owners: OwnerRow[]; properties: PropertyRow[]; units: UnitRow[]; leases: LeaseRow[];
   /** Missing in lists saved before 2026-11-16: those are read again. */
   listings?: ListingRow[];
+  /** When leases and listings were last read (ms): homes in turnover read them again within the hour. */
+  leasesAt?: number;
   /** Shape version of these lists: 2 adds pending and closed leases and the turnover dates; 3 the homes' Propertyware numbers. */
   v?: number;
 }
@@ -189,6 +193,33 @@ export async function loadLists(api: RvApi): Promise<Lists> {
   return { portfolios, owners, properties, units, leases, listings, v: LISTS_VERSION };
 }
 
+/**
+ * The same lists with every lease changed since `since` (a day) and all listings
+ * read again: a handful of requests, for homes in turnover. A lease that moved to
+ * another status takes its own place.
+ */
+export async function freshenLists(api: RvApi, lists: Lists, since: string): Promise<Lists> {
+  const changed: LeaseRow[] = [];
+  for (const status of [2, 1, 3]) {
+    for (const row of await api.pages('leases/export', { 'primaryLeaseStatusIDs[]': String(status), dateTimeModifiedMin: since }, 20)) {
+      const l = parseLease(row);
+      if (!l) continue;
+      if (!l.id) throw new Error('a lease came without its number');
+      changed.push({ ...l, primary: l.primary ?? status });
+    }
+  }
+  const last = new Map(changed.map((l) => [l.id, l])); // changed status while we were reading: the last answer holds
+  const listings = (await api.pages('properties/listings/search', {}, 60)).map(parseListing).filter((x): x is ListingRow => x !== null);
+  // Far fewer listings than before is a fault, not the truth.
+  return { ...lists, leases: [...lists.leases.filter((l) => !l.id || !last.has(l.id)), ...last.values()], listings: listings.length * 2 < (lists.listings?.length ?? 0) ? lists.listings : listings };
+}
+
+/** Is any of these homes empty, or changing tenants? Its page is then read again within the hour. */
+export const inTurnover = (data: PortfolioData): boolean => data.homes.some(homeTurning);
+const homeTurning = (h: { units: PortfolioUnit[] }): boolean => h.units.some((u) => !u.lease || !!u.turn?.notice || !!u.turn?.expectedMoveOut || !!u.turn?.next);
+/** What a home's picture, estimate and requests may be old, when nothing is changing there. */
+const HOME_KEEP_MS = 24 * 3600_000;
+
 /** `photos`: homes with a picture on their Rentvine listing. */
 export interface CatalogEntry { id: string; name: string; homes: number; cities: string[]; photos: number }
 
@@ -235,6 +266,12 @@ export interface PortfolioHome {
   melds?: Meld[];
   /** Files on the leases and units of a home in turnover (move-out walk, photos, deposit letter, invoices). */
   turnFiles?: { id: string; name: string; created: string | null }[];
+  /** The county's value (Tarrant so far), when its file has this very home. `at`: when we read it (ms). */
+  tax?: { valueCents: number; year: string; account: string; at: number } | null;
+  /** An empty home: what other clients' homes nearby rent for, never which; with the empty unit's own size and rent. */
+  near?: { homes: PublicRent[]; sqft: number; rentCents: number | null };
+  /** When its picture, estimate and requests were read (ms): an hourly read keeps them for a home that is not changing tenants. */
+  at?: number;
 }
 export interface PortfolioData {
   id: string; name: string; since: string | null;
@@ -273,12 +310,13 @@ export function parseFile(row: Obj, objectId: string, objectType: string) {
 const street = (address: string) => address.replace(/\s+(apt|unit|#|suite|ste)\b.*$/i, '').trim();
 
 /** One portfolio, unredacted. Optional parts (statements, files, photos, market) fail soft into notes. */
-export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: string, estimate: Estimator | null, melds: MeldReader | null = null): Promise<PortfolioData> {
+export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: string, estimate: Estimator | null, melds: MeldReader | null = null, more: { county?: County | null; before?: PortfolioData | null; now?: number } = {}): Promise<PortfolioData> {
   const pf = lists.portfolios.find((p) => p.id === portfolioId);
   if (!pf) throw new Error('That portfolio is not in Rentvine.');
   const notes: string[] = [];
   const emailOf = new Map(lists.owners.map((o) => [o.contactId, o.email]));
-  const leaseOf = new Map(lists.leases.filter((l) => (l.primary ?? 2) === 2).map((l) => [l.unitId, l]));
+  const now = more.now ?? Date.now();
+  const leaseOf = currentLeases(lists.leases, new Date(now).toISOString().slice(0, 10));
   const latest = <T,>(rows: T[], key: (l: T) => string | null | undefined): T | undefined => [...rows].sort((a, b) => (key(b) ?? '').localeCompare(key(a) ?? ''))[0];
   const props = lists.properties.filter((p) => p.portfolioId === portfolioId);
 
@@ -301,6 +339,12 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
         turn,
       };
     });
+    // An hourly read is for the homes changing tenants: the others keep what today's full read found.
+    const had = more.before?.v === SNAPSHOT_VERSION && !homeTurning({ units }) ? more.before.homes.find((h) => h.id === p.id && h.address === p.address) : undefined;
+    if (had?.at && now - had.at < HOME_KEEP_MS) {
+      homes.push({ ...had, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, importKey: p.importKey ?? null, units, turnFiles: undefined, near: undefined });
+      continue;
+    }
     // The home's picture, in the order the deposit dashboard looks: the listing's
     // main picture, the listing's photos, then the unit's and property's Files.
     let photoUrl: string | null = null;
@@ -369,7 +413,7 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
       }
     }
     if (turnFiles) turnFiles = [...new Map(turnFiles.map((f) => [f.id, f])).values()].sort((a, b) => (b.created ?? '').localeCompare(a.created ?? '')).slice(0, 30);
-    homes.push({ id: p.id, address: p.address, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, importKey: p.importKey ?? null, units, photoUrl, photoFile, marketLowCents, marketHighCents, melds: homeMelds, turnFiles });
+    homes.push({ id: p.id, address: p.address, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, importKey: p.importKey ?? null, units, photoUrl, photoFile, marketLowCents, marketHighCents, melds: homeMelds, turnFiles, at: now });
   }
 
   let statements: PortfolioData['statements'] = [];
@@ -386,10 +430,33 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
       .sort((a, b) => (b.created ?? '').localeCompare(a.created ?? '')).slice(0, 40);
   } catch { notes.push('The portfolio’s Files did not come from Rentvine.'); }
 
+  await addTax(homes, more);
+  for (const h of homes) {
+    const empty = h.units.find((u) => !u.lease);
+    // Without a size, "homes like yours" would be any home in the ZIP.
+    const near = empty?.sqft && h.zip ? shownNear(rentsNear(lists, { zip: h.zip, sqft: empty.sqft, beds: empty.beds, not: portfolioId })) : [];
+    if (empty?.sqft && near.length) h.near = { homes: near, sqft: empty.sqft, rentCents: empty.rentCents };
+  }
+
   const since = props.map((p) => p.since).filter((d): d is string => !!d).sort()[0] ?? null;
   return {
     id: pf.id, name: pf.name, since,
     contacts: pf.contacts.map((c) => ({ name: c.name, email: emailOf.get(c.contactId) ?? null, share: c.share })),
     homes, statements, files, notes, v: SNAPSHOT_VERSION,
   };
+}
+
+const TAX_KEEP_MS = 7 * 86_400_000;
+/** The county's value of each home it covers. Read once a week; a county that does not answer leaves what we had. */
+async function addTax(homes: PortfolioHome[], { county, before, now = Date.now() }: { county?: County | null; before?: PortfolioData | null; now?: number }) {
+  if (!county) return;
+  await Promise.all(homes.map(async (h) => {
+    const had = before?.homes.find((x) => x.id === h.id && x.address === h.address)?.tax;
+    if (had && now - had.at < TAX_KEEP_MS) { h.tax = had; return; }
+    if (h.county && !/tarrant/i.test(h.county)) return; // no county on our record: the size and year must both match
+    try {
+      const r = certainHome(await county.find({ address: h.address, city: h.city }), { sqft: h.units.length === 1 ? h.units[0].sqft : null, yearBuilt: h.yearBuilt }, !!h.county);
+      h.tax = r?.valueCents ? { valueCents: r.valueCents, year: r.taxYear, account: r.account, at: now } : null;
+    } catch { h.tax = had ?? null; }
+  }));
 }

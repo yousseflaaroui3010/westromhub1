@@ -21,13 +21,12 @@ import { apiError, logFailure } from '../http/errors';
 import { askNow, asTyped, isTopic, teamOf, type QuestionSender } from './ask';
 import type { County, CountyRecord, FoundHome } from './county';
 import { normEmail } from './crypto';
+import { rentsNear, shownNear, type NearRent } from './nearby';
 import { photoOf } from './photos';
 import type { Estimator, Lists } from './rentvine';
 import type { StreetView } from './streetview';
 
 export interface Speed { rentCents: number; days: number }
-/** A home of ours nearby: its street (never the number), size and what it rents for. */
-export interface NearRent { street: string; rentCents: number; sqft: number | null; beds: number | null }
 /** Staff only: what to know before calling. */
 export interface Sheet {
   owner: string | null; ownerAddress: string | null; livesThere: boolean | null; homestead: boolean | null;
@@ -59,24 +58,6 @@ export function parseAddress(line: string): { address: string; city: string; zip
 const SMALL = new Set(['of', 'the', 'and']);
 /** The county writes in capitals. */
 export const titled = (s: string) => s.toLowerCase().split(' ').map((w, i) => (i && SMALL.has(w) ? w : w.replace(/^[a-z]/, (c) => c.toUpperCase()))).join(' ');
-const streetName = (address: string) => address.split(',')[0].replace(/^\d+\S*\s+/, '').replace(/\s*(?:#|\b(?:apt|unit|ste)\b).*$/i, '').trim();
-
-/** Our own homes nearby and what they rent for today: same ZIP, about the same size. Their real rents; no guess about how fast they rented. */
-export function rentsNear(lists: Lists | null, q: { zip: string; sqft: number | null; beds: number | null }): NearRent[] {
-  if (!lists) return [];
-  const homes = new Map(lists.properties.filter((p) => p.zip === q.zip).map((p) => [p.id, p]));
-  const lease = new Map(lists.leases.filter((l) => (l.primary ?? 2) === 2).map((l) => [l.unitId, l]));
-  const all = lists.units.flatMap((u) => {
-    const p = homes.get(u.propertyId), rent = lease.get(u.id)?.rentCents;
-    if (!p || !rent || rent < 30_000 || rent > 2_000_000) return [];
-    if (q.sqft && u.sqft && Math.abs(u.sqft - q.sqft) > q.sqft * 0.25) return [];
-    if (q.sqft && !u.sqft) return [];
-    if (q.beds && u.beds && Math.abs(u.beds - q.beds) > 1) return [];
-    return [{ street: streetName(p.address), rentCents: rent, sqft: u.sqft, beds: u.beds }];
-  });
-  const off = (n: NearRent) => (q.sqft && n.sqft ? Math.abs(n.sqft - q.sqft) : 0);
-  return all.sort((a, b) => off(a) - off(b) || a.rentCents - b.rentCents).slice(0, 10);
-}
 
 const tens = (dollars: number) => Math.round(dollars / 10) * 1000;
 
@@ -136,7 +117,7 @@ export function publicLead(l: LeadRow) {
     name: l.name, first: l.name.split(' ')[0], status: l.status, emailHint: masked(l.email),
     homes: l.homes.map((h) => ({
       address: h.address, city: h.city, zip: h.zip, county: h.county, beds: h.beds, baths: h.baths, sqft: h.sqft, yearBuilt: h.yearBuilt, pool: h.pool,
-      valueCents: h.valueCents, ownedSince: h.ownedSince, fast: h.fast, wait: h.wait, nearby: h.nearby.map((n) => ({ rentCents: n.rentCents, sqft: n.sqft, beds: n.beds })),
+      valueCents: h.valueCents, ownedSince: h.ownedSince, fast: h.fast, wait: h.wait, nearby: shownNear(h.nearby),
     })),
   };
 }

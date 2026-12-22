@@ -130,13 +130,46 @@ describe('portal pure parts', () => {
     expect(sum.months.at(-1)!.month).toBe('2026-11');
     expect(sum.months.at(-2)).toMatchObject({ month: '2026-10', rentCents: 215000, feesCents: 21500, billsCents: 18500, paidCents: 175000 });
     expect(sum.totals.rentCents).toBe(215000); // the 2025 payment is older than 12 months
-    expect(sum.bills).toEqual([{ date: '2026-10-12', home: '412 Larkspur Bend', homeId: '11', description: 'Disposal', amountCents: 18500 }]);
+    expect(sum.bills).toEqual([{ date: '2026-10-12', home: '412 Larkspur Bend', homeId: '11', description: 'Disposal', amountCents: 18500, billId: null }]);
     expect(sum.lastPaid).toBe('2026-10-20');
+  });
+
+  it("never calls Westrom's fees, or fees the tenant paid, a repair", () => {
+    const tx = (description: string | null, typeId = 8) => ({ date: '2026-12-10', typeId, amountCents: 100, description, homeId: null, home: null });
+    const said = (d: string | null, typeId?: number) => { const e = summarize([tx(d, typeId)], Date.parse('2026-12-22T12:00:00Z')).explained.at(-1)!.entries[0]; return [e.kind, e.label]; };
+    // As Rentvine words them (read on 2026-12-22).
+    expect(said('Management Fee Expense for 12/2026')).toEqual(['fee', "Westrom's management fee"]);
+    expect(said('Lease Fee')).toEqual(['fee', "Westrom's fee for the new lease"]);
+    expect(said('Lease Renewal Fee')).toEqual(['fee', "Westrom's lease renewal fee"]);
+    expect(said('Lease Renewal 12/31/26')).toEqual(['fee', "Westrom's lease renewal fee"]);
+    expect(said('Late Fees for 12/2026')).toEqual(['passed', 'Late Fees']);
+    expect(said('Resident Benefit Fees for 12/2026')).toEqual(['passed', 'Resident Benefit Fees']);
+    expect(said('Renewal Admin Fee for 11/2026')).toEqual(['passed', 'Renewal Admin Fee']);
+    expect(said('Tenant Lease Change Fee for 11/2026')).toEqual(['passed', 'Tenant Lease Change Fee']);
+    expect(said('NTV for 12/2026')).toEqual(['passed', 'Notice fee']);
+    expect(said('Late Fees for 12/2026', 18)[0]).toBe('passed'); // given back: the same kind, the other way
+    // The owner's own bills, whatever they start or end with.
+    for (const d of ['HOA dues for 12/2026', 'Lawn care for 12/2026', 'Renewal of city rental permit', 'Renewal inspection, rekey locks', 'Lease fee - ABC Realty commission']) expect(said(d)).toEqual(['bill', d]);
+    expect(said('Deep cleaning')).toEqual(['bill', 'Deep cleaning']);
+    expect(said('Uploaded Invoice')).toEqual(['bill', 'Invoice paid']);
+    expect(said(null)).toEqual(['bill', 'Invoice paid']);
+    expect(summarize([tx('Late Fees for 12/2026'), tx('Lease Fee')], Date.parse('2026-12-22T12:00:00Z')).bills).toEqual([]);
+    expect(summarize([tx('Disposal', 18)], Date.parse('2026-12-22T12:00:00Z')).bills).toMatchObject([{ description: 'Disposal', refund: true }]);
   });
 
   it('keeps only what an owner needs from a meld', () => {
     expect(slimMeld({ id: 1, reference_id: 'M-12', brief_description: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', created: '2026-07-01T10:00:00Z', marked_complete: '2026-07-03T09:00:00Z', tenant_name: 'Jordan Price', description: 'Call Jordan at 817-555-0100' }))
-      .toEqual({ ref: 'M-12', title: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-01', closed: '2026-07-03', open: false });
+      .toEqual({ ref: 'M-12', title: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-01', closed: '2026-07-03', open: false, vendor: null, visit: null });
+    // The vendor who accepted, and the next visit as a Texas day (02:00 UTC is the evening before).
+    const asked = (name: string, x: object) => ({ vendor: { name, phone: '817' }, ...x });
+    const visit = (dtstart: string) => ({ availability_segment: { event: { dtstart } } });
+    const open = { brief_description: 'Leak', status: 'PENDING_COMPLETION', created: '2026-12-01T10:00:00Z', vendorappointment: [visit('2026-12-10T15:00:00Z'), visit('2026-12-24T02:00:00Z'), visit('2026-12-29T15:00:00Z')],
+      vendor_assignment_requests: [asked('Said No Plumbing', { rejected: '2026-12-02' }), asked('Yes Plumbing', { accepted: '2026-12-03' })] };
+    const now = Date.parse('2026-12-22T18:00:00Z');
+    expect(slimMeld(open, now)).toMatchObject({ open: true, vendor: 'Yes Plumbing', visit: '2026-12-23' });
+    expect(slimMeld({ ...open, vendorappointment: [visit('2026-12-24')] }, now)?.visit).toBe('2026-12-24'); // a day without an hour stays that day
+    expect(JSON.stringify(slimMeld(open, now))).not.toMatch(/Said No|817/);
+    expect(slimMeld({ ...open, vendor_assignment_requests: [asked('A', { accepted: 'x' }), asked('B', { accepted: 'x' })], vendorappointment: null }, now)).toMatchObject({ vendor: null, visit: null });
     expect(slimMeld({ brief_description: 'x', status: 'TENANT_CANCELED' })).toBeNull();
   });
 
@@ -200,7 +233,10 @@ describe('portal pure parts', () => {
     expect(owner.homes[1].units[0].status).toBe('vacant');
     expect(owner.contacts).toBeUndefined();
     expect(owner.ledger[0]).toMatchObject({ month: '2026-10', paidCents: 362250 });
-    expect(owner.keyDates.at(-1)).toMatchObject({ date: '2027-05-15', kind: 'tax' });
+    expect(owner.keyDates.at(-1)).toMatchObject({ date: '2027-05-17', kind: 'tax' }); // May 15, 2027 is a Saturday
+    // The last day counts until midnight in Texas (04:00 UTC is still the evening before there).
+    expect(viewFor(data, 'owner', Date.parse('2027-05-18T04:00:00Z')).keyDates.at(-1)!.date).toBe('2027-05-17');
+    expect(viewFor(data, 'owner', Date.parse('2027-05-18T06:00:00Z')).keyDates.at(-1)!.date).toBe('2028-05-15');
     // The owner sees the turnover's dates and its files by kind: never a tenant's name, never the application.
     expect(owner.homes[1].units[0].turn).toMatchObject({ previous: { moveOut: '2026-10-31' }, listing: { advertised: '2026-11-03' } });
     expect(owner.homes[1].files?.map((f) => f.label).sort()).toEqual(['Deposit letter', 'Move-out walk report']);
@@ -354,7 +390,7 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect(p.ledger.find((m: { month: string }) => m.month === '2026-10')).toMatchObject({ rentCents: 215000, feesCents: 21500, repairsCents: 18500, paidCents: 175000 });
     expect(p.ledger.find((m: { month: string }) => m.month === '2026-11')).toMatchObject({ rentCents: 215000, feesCents: 21500, repairsCents: 0 }); // the fee posted as a bill
     expect(p.year).toMatchObject({ rentCents: 430000, feesCents: 43000, billsCents: 18500, paidCents: 175000, lastPaid: '2026-10-20' });
-    expect(p.care.repairs).toEqual([{ date: '2026-10-12', home: '412 Larkspur Bend', description: 'Garbage disposal replaced', amountCents: 18500 }]);
+    expect(p.care.repairs).toEqual([{ date: '2026-10-12', home: '412 Larkspur Bend', description: 'Garbage disposal replaced', amountCents: 18500, href: '/api/portal/portfolios/501/bills/300/pdf' }]);
     expect(p.care.meldsSetUp).toBe(false);
     expect(p.feed[0]).toMatchObject({ kind: 'payment', title: '$1,750 paid to you', date: '2026-10-20' });
     expect(JSON.stringify(p)).not.toContain('185000'); // another owner's rent (13 Kegs, $1,850) never shows
@@ -555,6 +591,55 @@ describe.skipIf(!url)('portal over HTTP', () => {
     await minutesAgo(20); // nobody is: read it again
     expect((await ready('/portfolios/501', owner)).portfolio.homes).toHaveLength(2);
     expect(reads()).toBe(before + 1);
+  });
+
+  it('reads a home in turnover again within the hour, once, with a handful of requests', async () => {
+    await ready('/portfolios/501', owner);
+    const at = clock;
+    const age = async (min: number) => {
+      await sql`UPDATE portal_snapshot SET state = 'ready', fetched_at = ${new Date(at - min * 60_000)} WHERE portfolio_id = '501'`;
+      await sql`UPDATE portal_cache SET fetched_at = ${new Date(at - min * 60_000)}, data = data - 'leasesAt' WHERE name = 'lists'`;
+    };
+    const reads = () => calls.filter((p) => p === 'get portfolios/501/statements').length;
+    const views = async () => Number((await sql<{ n: string }[]>`SELECT count(*) AS n FROM portal_audit WHERE action = 'view' AND portfolio_id = '501'`)[0].n);
+    await age(30); // 30 minutes old: it serves as it is
+    let before = reads();
+    expect(await (await get('/portfolios/501', owner)).json()).toMatchObject({ state: 'ready' });
+    expect(reads()).toBe(before);
+
+    // Two hours old, and since then the empty home got its next lease.
+    await age(120);
+    FIX['leases/export#1'] = [{ lease: { leaseID: 7, unitID: 121, primaryLeaseStatusID: 1, startDate: '2026-12-01', moveInDate: '2026-12-01' }, unit: { unitID: 121 } }];
+    before = reads();
+    const [seen, start] = [await views(), calls.length];
+    const [a, b] = await Promise.all([get('/portfolios/501', owner), get('/portfolios/501?again=1', owner)]);
+    expect((await a.json() as { state: string }).state).toBe('refreshing'); // the saved page shows meanwhile
+    expect((await b.json() as { state: string }).state).toBe('refreshing');
+    const body = await ready('/portfolios/501?again=1', owner);
+    expect(body.portfolio.homes[1].units[0].turn.next).toMatchObject({ moveIn: '2026-12-01' });
+    expect(reads()).toBe(before + 1); // one read for two people
+    expect(await views()).toBe(seen + 1); // asking again while it is read is not another visit
+    // `again` hides nothing by itself: with no visit on record, it is one.
+    await sql`DELETE FROM portal_audit WHERE action = 'view' AND portfolio_id = '501'`;
+    await get('/portfolios/501?again=1', owner);
+    expect(await views()).toBe(1);
+    const asked = calls.slice(start);
+    expect(asked).not.toContain('properties'); // only leases and listings, not the whole account
+    expect(asked.filter((c) => c === 'leases/export')).toHaveLength(3);
+    // The fresher leases were kept for the next portfolio, and the whole lists keep their own age.
+    const kept = (await sql<{ data: { leases: { id?: string }[]; leasesAt?: number }; fetched_at: Date }[]>`SELECT data, fetched_at FROM portal_cache WHERE name = 'lists'`)[0];
+    expect(kept.data.leasesAt).toBe(at);
+    expect(kept.data.leases.map((l) => l.id)).toContain('7');
+    expect(kept.fetched_at.getTime()).toBe(at - 120 * 60_000);
+    delete FIX['leases/export#1'];
+  });
+
+  it('after a read that failed, waits before asking Rentvine again, and keeps the saved page', async () => {
+    await sql`UPDATE portal_snapshot SET state = 'error', error = 'x', started_at = ${new Date(clock - 60_000)}, fetched_at = ${new Date(clock - 2 * 86_400_000)} WHERE portfolio_id = '501'`;
+    expect((await (await get('/portfolios/501', owner)).json() as { state: string }).state).toBe('ready');
+    await sql`UPDATE portal_snapshot SET started_at = ${new Date(clock - 11 * 60_000)} WHERE portfolio_id = '501'`;
+    expect((await (await get('/portfolios/501', owner)).json() as { state: string }).state).toBe('refreshing');
+    await ready('/portfolios/501', owner);
   });
 
   it('lets an owner add an accountant, who signs in and gets money and papers but no tenants', async () => {

@@ -6,6 +6,7 @@ import type { Home, Portfolio } from '../data';
 import { HomePicture, homeLine } from '../sections';
 import { FLOORS, StoryChapter, type FloorKey } from '../story';
 import { clock, daysFrom, fmtDate, fmtMonth, money } from '../ui';
+import { HomeFacts } from './HomeFacts';
 import { floorName, floorOf, storyFor } from './homeStory';
 
 /* ---------------- The filter bar every area shares ---------------- */
@@ -91,7 +92,7 @@ export function MonthList({ items, upcoming }: { items: Item[]; upcoming?: Date 
                   {it.right && <span className={`mx-row-right${it.tone ? ` is-${it.tone}` : ''}`}>{it.right}</span>}
                 </>
               );
-              return <li key={it.id}>{it.href ? <a className="mx-row" href={it.href}>{inner}</a> : <div className="mx-row">{inner}</div>}</li>;
+              return <li key={it.id}>{it.href ? <a className="mx-row" href={it.href} {...(it.href.startsWith('/api/') ? { target: '_blank', rel: 'noopener' } : {})}>{inner}</a> : <div className="mx-row">{inner}</div>}</li>;
             })}
           </ul>
         </section>
@@ -150,6 +151,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
           <p className="mx-home-view-sub">{[chosen.city, floorName(story.current)].filter(Boolean).join(' · ')}</p>
           <button type="button" className="mx-btn is-quiet" onClick={() => onOpen(chosen)}>Home details <ArrowUpRight size={15} aria-hidden="true" /></button>
         </div>
+        <HomeFacts key={`f-${chosen.id}`} home={chosen} portfolio={portfolio} perms={perms} />
         <div className="mx-embed is-navy"><StoryChapter key={chosen.id} story={story} today={today} /></div>
       </div>
     );
@@ -200,8 +202,8 @@ export function RepairsArea({ portfolio }: { portfolio: Portfolio }) {
     const out: Item[] = [];
     for (const m of portfolio.care?.melds ?? []) out.push({
       id: `m-${m.ref}`, date: m.opened ?? m.closed ?? '', title: m.title, home: m.home, kind: m.open ? 'open' : 'done', tone: m.open ? 'open' : 'done',
-      body: m.ref ? `Request ${m.ref}` : undefined,
-      right: m.open ? 'In progress' : m.days == null ? 'Done' : m.days === 0 ? 'Fixed same day' : `Fixed in ${m.days} ${m.days === 1 ? 'day' : 'days'}`,
+      body: [m.vendor, m.ref && `Request ${m.ref}`].filter(Boolean).join(' · ') || undefined,
+      right: m.open ? (m.visit ? <>Visit {fmtDate(m.visit, { month: 'short', day: 'numeric' })}</> : 'In progress') : m.days == null ? 'Done' : m.days === 0 ? 'Fixed same day' : `Fixed in ${m.days} ${m.days === 1 ? 'day' : 'days'}`,
     });
     for (const h of portfolio.homes) for (const w of h.workOrders) {
       const near = out.find((o) => o.home === h.address && Math.abs(Date.parse(o.date) - Date.parse(w.date)) <= 3 * 86_400_000);
@@ -211,6 +213,12 @@ export function RepairsArea({ portfolio }: { portfolio: Portfolio }) {
         right: w.state === 'done' ? (w.costCents ? money(w.costCents) : 'Done') : w.state === 'scheduled' ? 'Scheduled' : 'In progress',
       });
     }
+    // The bills Rentvine paid from the owner's account. Not matched to a request: nothing records which is whose.
+    portfolio.care?.repairs.forEach((r, i) => {
+      // The demo's work orders already carry their cost.
+      if (!portfolio.real && !portfolio.homes.some((h) => h.address === r.home && !h.workOrders.some((w) => w.costCents === r.amountCents))) return;
+      out.push({ id: `b-${i}`, date: r.date, title: r.refund ? `Refund: ${r.description ?? 'bill'}` : r.description ?? 'Bill', home: r.home, kind: 'bill', href: r.href, right: <>{r.refund && '+'}{money(r.amountCents, { cents: r.amountCents % 100 !== 0 })}{r.href && <> <FileText size={15} aria-hidden="true" /></>}</>, body: r.refund ? 'Given back to you' : r.href ? 'Bill paid. Open to see it' : 'Bill paid' });
+    });
     return out.filter((r) => r.date).sort((a, b) => b.date.localeCompare(a.date));
   }, [portfolio]);
   const homes = [...new Set(rows.map((r) => r.home).filter(Boolean) as string[])];
@@ -218,8 +226,8 @@ export function RepairsArea({ portfolio }: { portfolio: Portfolio }) {
   return (
     <>
       <FilterBar
-        chips={[{ key: 'all', label: 'All', count: rows.length }, { key: 'open', label: 'In progress', count: count(rows, (r) => r.kind === 'open') }, { key: 'done', label: 'Done', count: count(rows, (r) => r.kind === 'done') }]}
-        chip={f.chip} onChip={f.setChip} homes={homes} home={f.home} onHome={f.setHome} query={f.query} onQuery={f.setQuery} placeholder="What was fixed"
+        chips={[{ key: 'all', label: 'All', count: rows.length }, { key: 'open', label: 'In progress', count: count(rows, (r) => r.kind === 'open') }, { key: 'done', label: 'Done', count: count(rows, (r) => r.kind === 'done') }, { key: 'bill', label: 'Bills paid', count: count(rows, (r) => r.kind === 'bill') }]}
+        chip={f.chip} onChip={f.setChip} homes={homes} home={f.home} onHome={f.setHome} query={f.query} onQuery={f.setQuery} placeholder="Repair, vendor or home"
       />
       {shown.length ? <MonthList items={shown} /> : <Empty onReset={f.reset}>No repair matches.</Empty>}
     </>

@@ -13,6 +13,7 @@ import { HomesArea, NewsArea, AheadArea, PapersArea, RepairsArea } from './areas
 import { MoneyArea } from './MoneyArea';
 import { ResourcesArea } from './ResourcesArea';
 import { TeamArea, type AskApi } from './TeamArea';
+import { HomeFacts } from './HomeFacts';
 import { buildStations } from './stations';
 
 export function greeting() {
@@ -90,6 +91,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
                 <h3 className="mx-home-view-addr">{turning.address}</h3>
                 <p className="mx-home-view-sub">{floorOf(turning, today) === 'moveout' ? 'Tenant moving out' : 'Between tenants'} · {floorName(floorOf(turning, today))}</p>
               </div>
+              <HomeFacts home={turning} portfolio={portfolio} perms={perms} />
               <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined })} today={today} /></div>
             </>
           )}

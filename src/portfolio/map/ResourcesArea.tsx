@@ -1,6 +1,7 @@
 import { ArrowUpRight, CalendarClock, Globe, Info, Mail, Phone } from 'lucide-react';
 import type { Portfolio } from '../data';
-import { clock } from '../ui';
+import { clock, fmtDate, money } from '../ui';
+import { TAD, protestBy } from './HomeFacts';
 import { COUNTIES } from '../../lib/constants';
 import { BROKER_DISCLAIMER, INSURANCE_BROKERS, POLICY_CHECKS, PROTEST_COMPANIES, TAX_YEAR, taxPhase } from '../../lib/resources';
 import { MonthList, type Item } from './areas';
@@ -33,6 +34,9 @@ export function ResourcesArea({ portfolio }: { portfolio: Portfolio }) {
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((k, i) => ({ id: `r-${i}`, date: k.date, title: k.title, body: k.detail, kind: k.kind, href: k.href, right: <CalendarClock size={16} aria-hidden="true" /> }));
 
+  const valued = portfolio.homes.filter((h) => h.tax);
+  const by = protestBy(portfolio);
+
   return (
     <div className="mx-res">
       <nav className="mx-res-jump" aria-label="On this page">
@@ -47,7 +51,17 @@ export function ResourcesArea({ portfolio }: { portfolio: Portfolio }) {
         <p className="mx-res-lede">
           Every Texas rental goes through the same year. The window that matters is <strong>April to May 15</strong>: your
           appraisal notice arrives, and you have until May 15 (or 30 days after it was mailed, whichever is later) to protest.
+          {by && <> Your next date is <strong>{fmtDate(by, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</strong>{by.slice(8) !== '15' && ', because the 15th falls on a weekend'}.</>}
         </p>
+        {valued.length > 0 && (
+          <div className="mx-res-values">
+            <h4 className="mx-res-sub">What the county says your {valued.length === 1 ? 'home is' : 'homes are'} worth</h4>
+            <ul>
+              {valued.map((h) => <li key={h.id}><span>{h.address}<small>{h.city}</small></span><b>{money(h.tax!.valueCents)}</b><small>{h.tax!.year}</small></li>)}
+            </ul>
+            <a className="mx-link" href={TAD} target="_blank" rel="noopener noreferrer">From the Tarrant Appraisal District <ArrowUpRight size={14} aria-hidden="true" /></a>
+          </div>
+        )}
         <ol className="mx-res-year">
           {TAX_YEAR.map((t, i) => {
             const state = t.key === now ? 'is-now' : now !== 'due' && i < at ? 'is-past' : '';
