@@ -121,6 +121,28 @@ CREATE TABLE IF NOT EXISTS portal_question (
 );
 CREATE INDEX IF NOT EXISTS portal_question_due ON portal_question (next_attempt_at) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS portal_question_mine ON portal_question (portfolio_id, user_id, created_at DESC);
+-- A lead's own page (portal/leads.ts): opened by its link, no sign-in. What only staff may see is in homes[].sheet.
+CREATE TABLE IF NOT EXISTS portal_lead (
+  id             uuid PRIMARY KEY,
+  token          text NOT NULL UNIQUE,
+  name           text NOT NULL,
+  email          text,
+  homes          jsonb NOT NULL,
+  status         text NOT NULL CHECK (status IN ('draft', 'open', 'closed')),
+  created_by     bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  expires_at     timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS portal_lead_event (
+  id             bigserial PRIMARY KEY,
+  lead_id        uuid NOT NULL REFERENCES portal_lead(id) ON DELETE CASCADE,
+  at             timestamptz NOT NULL DEFAULT now(),
+  kind           text NOT NULL,
+  key            text NOT NULL,
+  label          text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS portal_lead_event_lead ON portal_lead_event (lead_id, at);
 CREATE TABLE IF NOT EXISTS portal_audit (
   id             bigserial PRIMARY KEY,
   at             timestamptz NOT NULL DEFAULT now(),

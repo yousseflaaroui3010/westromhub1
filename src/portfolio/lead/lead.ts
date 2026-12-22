@@ -1,21 +1,24 @@
 import type { Home } from '../data';
+import type { AskTopic } from '../map/TeamArea';
 
 /*
- * A lead's page (demo, invented homes and people): what a home would rent for,
+ * A lead's page: what a home would rent for,
  * what the owner would keep, the papers, the team and the answers, on the same
  * map current owners use. What the lead opens is recorded, so the call back
  * starts from what they care about.
  *
- * Plan prices are Westrom's standard plan. Titles in PAPERS and answers in
- * ANSWERS are placeholders until Jon sends the 11 documents and the 40 answers.
+ * LEADS are the demo's invented homes and people; a real lead's facts come from
+ * the API (LeadPage.tsx) in the same shape. Plan prices are Westrom's standard
+ * plan. ANSWERS are placeholders until Jon sends his 40 answers.
  */
 
 const $ = (n: number) => Math.round(n * 100);
 
 export interface Speed { rentCents: number; days: number }
-/** A nearby home that leased: how long it took and at what rent. */
-export interface Nearby { street: string; days: number; rentCents: number }
-export interface LeadHome { home: Home; owner: string; ownedSince: number; countyValueCents: number; stories: number; pool: boolean; fast: Speed; wait: Speed; nearby: Nearby[] }
+/** A nearby home and its rent. `days` is known in the demo only: Rentvine cannot say how long a home took to rent. */
+export interface Nearby { street: string; days?: number; sqft?: number | null; rentCents: number }
+/** Null: not known, so not shown. */
+export interface LeadHome { home: Home; ownedSince: number | null; countyValueCents: number | null; stories: number | null; pool: boolean | null; fast: Speed; wait: Speed; nearby: Nearby[]; /** The street picture, when there may be one. */ photo?: string }
 export interface Lead { key: string; name: string; first: string; homes: LeadHome[] }
 
 const near = (rows: [string, number, number][]): Nearby[] => rows.map(([street, days, rent]) => ({ street, days, rentCents: $(rent) }));
@@ -29,13 +32,13 @@ export const LEADS: Lead[] = [
     key: 'priya', name: 'Priya Shah', first: 'Priya', homes: [
       {
         home: home({ id: 'lead-a', address: '1806 Prairie Rose Dr', city: 'Haslet', zip: '76052', style: 'twostory', palette: 3, beds: 4, baths: 2.5, sqft: 2390, yearBuilt: 2013 }, 2650),
-        owner: 'Priya Shah', ownedSince: 2016, countyValueCents: $(398_400), stories: 2, pool: false,
+        ownedSince: 2016, countyValueCents: $(398_400), stories: 2, pool: false,
         fast: { rentCents: $(2650), days: 20 }, wait: { rentCents: $(2740), days: 35 },
         nearby: near([['Bluestem Way', 9, 2575], ['Switchgrass Ln', 14, 2620], ['Prairie Rose Dr', 19, 2650], ['Sage Hollow Ct', 23, 2645], ['Coneflower Dr', 27, 2710], ['Meadowlark Ln', 34, 2725], ['Windmill Rd', 41, 2760], ['Thistle Ct', 46, 2795]]),
       },
       {
         home: home({ id: 'lead-b', address: '904 Quail Hollow Ln', city: 'Fort Worth', zip: '76179', style: 'ranch', palette: 1, beds: 3, baths: 2, sqft: 1610, yearBuilt: 1998 }, 1990),
-        owner: 'Priya Shah', ownedSince: 2021, countyValueCents: $(271_900), stories: 1, pool: false,
+        ownedSince: 2021, countyValueCents: $(271_900), stories: 1, pool: false,
         fast: { rentCents: $(1990), days: 18 }, wait: { rentCents: $(2150), days: 33 },
         nearby: near([['Covey Trl', 8, 1925], ['Partridge Dr', 13, 1975], ['Quail Hollow Ln', 17, 1990], ['Bobwhite Ct', 22, 2050], ['Dove Creek Rd', 28, 2110], ['Pheasant Run', 33, 2145], ['Feather Ln', 42, 2195]]),
       },
@@ -45,7 +48,7 @@ export const LEADS: Lead[] = [
     key: 'marcus', name: 'Marcus Reed', first: 'Marcus', homes: [
       {
         home: home({ id: 'lead-c', address: '77 Juniper Bend', city: 'Keller', zip: '76248', style: 'cottage', palette: 2, beds: 3, baths: 2, sqft: 1985, yearBuilt: 2004 }, 2390),
-        owner: 'Marcus Reed', ownedSince: 2009, countyValueCents: $(356_200), stories: 1, pool: true,
+        ownedSince: 2009, countyValueCents: $(356_200), stories: 1, pool: true,
         fast: { rentCents: $(2390), days: 21 }, wait: { rentCents: $(2450), days: 36 },
         nearby: near([['Cedar Elm Dr', 11, 2310], ['Juniper Bend', 16, 2375], ['Live Oak Ln', 22, 2400], ['Post Oak Ct', 29, 2425], ['Red Bud Trl', 37, 2455], ['Mimosa Dr', 45, 2480]]),
       },
@@ -101,20 +104,30 @@ export function month(rentCents: number, repairCents = 0) {
 
 /* ---------------- The papers ---------------- */
 
-export interface Paper { key: string; name: string; line: string; first?: boolean; /** A page or file that exists today. */ href?: string; /** Otherwise what the sample shows. */ points?: string[] }
+export interface Paper { key: string; name: string; line: string; first?: boolean; pages?: number; href: string }
+const link = (id: string) => `https://links.gogoodjuju.com/l/${id}`;
+/**
+ * The documents of Jon's "Sample Documents" email, in its order. The links are
+ * that email's own (GoHighLevel): a new version there is the one that opens
+ * here. No sign-in is needed for any of them.
+ */
 export const PAPERS: Paper[] = [
-  { key: 'agreement', name: 'Management agreement', line: 'What you sign, in plain words.', first: true, points: ['10% of the rent we collect, at least $135 a month.', 'Any repair over $350 waits for your OK.', 'Leave with a simple email. No cancellation penalty.'] },
-  { key: 'prices', name: 'What it costs', line: 'Every price on one page.', first: true, points: ['Set-up, once: $179.', 'New lease: 75% of one month’s rent.', 'Renewal: $225.', 'Repair reserve: $350. It stays yours.'] },
-  { key: 'guarantees', name: 'Our guarantees', line: 'Six promises, in writing.', first: true, href: '/guarantees' },
-  { key: 'hire', name: 'How to hire a property manager', line: 'What to ask us, and anyone else.', href: '/how-to-hire-the-best-property-manager.pdf' },
-  { key: 'statement', name: 'A sample statement', line: 'Your money, line by line.', href: '/portfolio-preview?as=andrew&s=money' },
-  { key: 'screening', name: 'How we screen tenants', line: 'The same checks for everyone.', points: ['Income, rental history, credit and background.', 'The same rules for every applicant.'] },
-  { key: 'pets', name: 'Pets', line: 'When we say yes, and what covers you.', points: ['Decided case by case.', 'Up to $3,000 of protection for pet damage.'] },
-  { key: 'repairs', name: 'Repairs', line: 'Who we call and when we ask you.', points: ['Over $350, we ask first.', 'No markup: you pay what it costs.', 'Every invoice lands on your page.'] },
-  { key: 'insurance', name: 'Insurance checklist', line: 'What your policy should have.', href: '/insurance' },
-  { key: 'taxes', name: 'Property taxes', line: 'When and how to protest.', href: '/taxes' },
-  { key: 'lease', name: 'A sample lease', line: 'What your tenant signs.', points: ['Rent is due on the 1st.', 'The deposit, repairs and move-out rules, all in one place.'] },
+  { key: 'agreement', name: 'Management agreement', line: 'What you would sign. Month to month.', first: true, pages: 14, href: link('rC3tmcDpl') },
+  { key: 'handbook', name: 'Resident handbook', line: 'What we expect of your tenant, in writing.', first: true, href: link('ZCrDWRDBgC') },
+  { key: 'guarantees', name: 'Our guarantees', line: 'Six promises on one page.', first: true, pages: 1, href: link('dfIUJ2aJNq') },
+  { key: 'lease', name: 'Sample lease', line: 'What your tenant signs.', pages: 17, href: link('gCIbfIs3t') },
+  { key: 'evaluation', name: 'Sample inspection', line: 'A real move-out report, room by room.', pages: 95, href: link('xugk2-oGr1') },
+  { key: 'screening', name: 'How we screen tenants', line: 'Credit, income, rental history, background.', pages: 1, href: link('aMygAt95YO') },
+  { key: 'petguarantee', name: 'Pet guarantee', line: 'What covers you if a pet does damage.', pages: 1, href: link('pCcZ33goq') },
+  { key: 'pets', name: 'Pet screening', line: 'How every pet is checked first.', pages: 1, href: link('iHPqa86l8X') },
+  { key: 'animals', name: 'Assistance animals', line: 'What the law asks of a landlord.', pages: 3, href: link('7xfZhZe_BT') },
+  { key: 'access', name: 'Showing an empty home', line: 'Your OK for visits without an agent.', pages: 1, href: link('OHrwNTa4PT') },
+  { key: 'benefits', name: 'Resident benefits', line: 'What your tenant gets with the lease.', pages: 2, href: link('R4bOOXo2_8') },
+  { key: 'brochure', name: 'Our brochure', line: 'Westrom Group on one page.', pages: 1, href: link('IfwESdmO0t') },
 ];
+
+/** Jon's own sentence, word for word: it goes with every rent estimate. */
+export const RESERVE = 'I do want to reserve the right to adjust my opinion up or down once we’re able to walk the property in person and get a better feel for the condition, finishes, layout, and overall presentation.';
 
 /* ---------------- The team: who to ask about what ---------------- */
 
@@ -126,6 +139,8 @@ export const TEAM: { key: Who; name: string; line: string; ask: string[]; words:
   { key: 'repairs', name: 'Repairs', line: 'Anything broken, and who fixes it.', ask: ['Can I use my own plumber?', 'Is it fixed yet?'], words: /repair|fix|broke|leak|plumb|roof|heat|cool|hvac|vendor|contractor|maintenance|warranty/ },
   { key: 'accounting', name: 'Accounting', line: 'Payouts, statements and tax forms.', ask: ['When am I paid?', 'Where is my 1099?'], words: /paid|pay|payout|statement|1099|tax|deposit|bank|money|account/ },
 ];
+/** Who answers it at Westrom (the topics of the owner page's "Who to ask"). */
+export const TOPIC: Record<Who, AskTopic> = { jon: 'jon', leasing: 'leasing', manager: 'tenant', repairs: 'repairs', accounting: 'money' };
 export const personFor = (q: string) => TEAM.find((t) => t.words.test(q.toLowerCase())) ?? TEAM[0];
 
 /* ---------------- The answers ---------------- */
