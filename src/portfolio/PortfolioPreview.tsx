@@ -48,7 +48,7 @@ export default function PortfolioPreview() {
 
   const go = (next: { as?: string; p?: string | null }) => {
     const q = new URLSearchParams(params);
-    if (next.as !== undefined) { q.set('as', next.as); for (const k of ['p', 's', 'lead', 'h']) q.delete(k); }
+    if (next.as !== undefined) { q.set('as', next.as); for (const k of ['p', 's', 'q', 'lead', 'h']) q.delete(k); }
     if (next.p === null) q.delete('p'); else if (next.p) q.set('p', next.p);
     setParams(q, { replace: true });
     setOpen(null);
@@ -68,7 +68,7 @@ export default function PortfolioPreview() {
 
   return (
     <Frame
-      label={jon ? 'Leads' : prospect ? 'Your home, rented' : 'Owner portfolio'}
+      label={jon ? 'Leads' : prospect ? 'Your home' : 'Owner portfolio'}
       who={jon ? { name: 'Jon', role: 'Westrom Group' } : prospect ? { name: lead.name, role: 'Prepared by Westrom Group' } : { name: session.name, role: role ? ROLE_LABEL[role] : 'No access' }}
       menu={portfolio && !mapView && !jon ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
       footnote={jon || prospect ? 'Westrom Group' : portfolio?.name}
@@ -79,7 +79,7 @@ export default function PortfolioPreview() {
       ) : !portfolio ? (
         <Denied name={portfolioById(portfolioId)?.name ?? 'This portfolio'} onBack={() => go({ p: null })} />
       ) : prospect ? (
-        <LeadExperience key={`${lead.key}:${home}`} lead={lead} index={home} onHome={(h) => openLead(lead.key, h, true)} phone={portfolio.manager.phone} />
+        <LeadExperience key={`${lead.key}:${home}`} lead={lead} index={home} onHome={(h) => openLead(lead.key, h, true)} />
       ) : mapView ? (
         <Experience
           key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} firstName={firstName}
@@ -105,15 +105,15 @@ export default function PortfolioPreview() {
 
       {open && portfolio && <HomeDrawer home={open} portfolio={portfolio} perms={perms} onClose={close} />}
 
-      <aside className="pf-dock" aria-label="Mockup controls">
+      {params.has('sample') ? <aside className="pf-dock"><span className="pf-dock-tag">A sample with invented homes and numbers</span></aside> : <aside className="pf-dock" aria-label="Mockup controls">
         <span className="pf-dock-tag">Mockup<span className="pf-hide-sm"> · invented data · view as</span></span>
-        <div className="pf-dock-people" role="radiogroup" aria-label="View as">
+        <div className="pf-dock-people" role="group" aria-label="View as">
           {PERSONAS.map((p) => (
-            <button key={p.key} role="radio" aria-checked={!jon && p.key === persona.key} className={!jon && p.key === persona.key ? 'is-on' : ''} onClick={() => go({ as: p.key })} title={p.blurb}>
+            <button key={p.key} aria-pressed={!jon && p.key === persona.key} className={!jon && p.key === persona.key ? 'is-on' : ''} onClick={() => go({ as: p.key })} title={p.blurb}>
               {p.key === 'priya' ? 'A lead' : p.session.name.split(' ')[0]}
             </button>
           ))}
-          <button role="radio" aria-checked={jon} className={jon ? 'is-on' : ''} onClick={() => go({ as: 'jon' })} title="What Westrom sees of its leads">Jon</button>
+          <button aria-pressed={jon} className={jon ? 'is-on' : ''} onClick={() => go({ as: 'jon' })} title="What Westrom sees of its leads">Jon</button>
         </div>
         {jon || prospect ? null : session.staff ? (
           <select className="pf-dock-select" value={portfolioId} onChange={(e) => go({ p: e.target.value })} aria-label="Portfolio">
@@ -122,7 +122,7 @@ export default function PortfolioPreview() {
         ) : notMine && portfolio ? (
           <button className="pf-dock-try" onClick={() => go({ p: notMine })}><Lock aria-hidden /> Open {portfolioById(notMine)!.shortName}’s</button>
         ) : null}
-      </aside>
+      </aside>}
     </Frame>
   );
 }

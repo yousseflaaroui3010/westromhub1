@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANSWERS, LEADS, PAPERS, answersFor, at, callNote, compare, findAddress, firstYear, forget, month, openedBy, personFor, plan, record } from './lead';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ANSWERS, DEMO_TEAM, LEADS, OFFICE, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, at, callNote, callWords, compare, failure, findAddress, firstVisit, firstYear, forget, keepEmail, month, myEmail,
+  openedBy, personFor, personOf, plan, record, whenSettled,
+} from './lead';
+
+const say = (key: string) => ANSWERS.find((a) => a.key === key)!.a;
 
 const [haslet, fortWorth] = LEADS[0].homes;
 
@@ -42,6 +47,8 @@ describe('questions', () => {
   it.each([
     ['how much do you charge', 'fee'], ['can I cancel?', 'cancel'], ['Do you allow dogs', 'pets'], ['do you ask before repairs', 'approve'],
     ['how fast will it be rented', 'howlong'], ['what if they stop paying and I need to evict', 'evict'], ['set up fee', 'setup'],
+    ['who holds the security deposit', 'deposit'], ['what insurance do I need', 'insurance'], ['what credit score must a tenant have to qualify', 'qualify'], ['what if my dog owner tenant has pet damage', 'petdamage'],
+    ['are there other fees', 'other'], ['when do I get paid', 'paid'], ['what if I sell', 'sell'], ['can I use my own plumber', 'vendor'],
   ])('%s', (q, key) => expect(answersFor(q)[0]?.key).toBe(key));
 
   it('finds each question by its own words', () => {
@@ -49,14 +56,90 @@ describe('questions', () => {
   });
 
   it('makes nothing up: a question without an approved answer goes to a person', () => {
-    expect(answersFor('how much liability insurance do I get')).toEqual([]);
+    expect(answersFor('is mold covered')).toEqual([]);
+    // Half the words is not a match: these found a wrong answer.
+    for (const q of ['Should I rent or sell?', 'can I meet the tenant', 'do you use zillow', 'water heater leak', 'late rent']) expect([q, answersFor(q)]).toEqual([q, []]);
     expect(answersFor('hi how are you')).toEqual([]);
     expect(answersFor('')).toEqual([]);
-    expect(personFor('how much liability insurance do I get').key).toBe('jon');
+    expect(personFor('my appliance broke').key).toBe('repairs');
     expect(personFor('do you allow dogs').key).toBe('leasing');
     expect(personFor('my roof has a leak').key).toBe('repairs');
     expect(personFor('where is my 1099').key).toBe('accounting');
     expect(personFor('something else entirely').key).toBe('jon');
+  });
+
+  it('sends each person’s own example questions to that person', () => {
+    for (const p of TEAM) for (const q of p.ask) expect([q, personFor(q).key]).toEqual([q, p.key]);
+  });
+});
+
+/* Checked by hand against the papers in December 2026. A change here needs the paper open. */
+describe('the answers say what the papers say', () => {
+  it('names a paper we show, and the place in it, for every answer and every step', () => {
+    const papers = new Set(PAPERS.map((p) => p.key));
+    for (const x of [...ANSWERS, ...plan(20)]) {
+      expect(x.source.length, x.key).toBeGreaterThan(0);
+      for (const s of x.source) {
+        expect(s.at, x.key).toBeTruthy();
+        // Only the timing comes from the numbers staff set for the home.
+        if (s.paper === null) expect(x.key).toBe('howlong'); else expect(papers, x.key).toContain(s.paper);
+      }
+    }
+    expect(new Set(ANSWERS.map((a) => a.key)).size).toBe(ANSWERS.length);
+  });
+
+  it.each([
+    ['fee', /10%.*collect.*\$135.*empty/], // parts 4 and 6
+    ['setup', /\$179.*once.*portal.*evaluation.*photos/], // part 20
+    ['newlease', /75%/], ['renewal', /\$225.*month to month/],
+    ['reserve', /\$350.*trust account.*not a monthly charge/],
+    ['other', /10%.*\$2,500.*\$75.*warranty.*\$75.*vendor.*\$125 an hour/],
+    ['markup', /^Not on repairs.*\$2,500 or more.*10%/], // "No" alone was wrong
+    ['approve', /over \$350.*emergency/i],
+    ['cancel', /30 days.*writing.*email counts.*no cancellation fee/i],
+    ['evict', /up to \$1,000.*eligible/],
+    ['petdamage', /approved.*\$3,000.*does not cover assistance animals/],
+    ['pets', /2 pets.*1 year.*breeds.*assistance animal is not a pet/i],
+    ['qualify', /3 times the rent.*2 years.*5 years.*625/],
+    ['deposit', /You do.*send.*to you/], ['insurance', /\$500,000.*15 days/], ['ninety', /90 days.*monthly management fees/], ['breaks', /12 months.*no new leasing fee/],
+  ])('%s', (key, words) => expect(say(key)).toMatch(words));
+
+  it('does not promise what no paper supports', () => {
+    const all = [...ANSWERS.map((a) => a.a), ...plan(20).flatMap((s) => [s.us, s.you])].join(' ');
+    expect(all).not.toMatch(/you decide|watch the showings|on this page|lockbox|we call you|walk the home|the same rules for everyone/i);
+    expect(all).not.toContain('\u2014');
+    expect(PLAN).toEqual({ feeRate: 0.1, minimumCents: 13_500, setUpCents: 17_900, newLeaseRate: 0.75, renewalCents: 22_500, repairLimitCents: 35_000, reserveCents: 35_000 });
+  });
+
+  it('keeps Jon’s sentence word for word', () => {
+    expect(RESERVE).toBe('I do want to reserve the right to adjust my opinion up or down once we’re able to walk the property in person and get a better feel for the condition, finishes, layout, and overall presentation.');
+  });
+});
+
+describe('the team', () => {
+  it('is one real person per topic, with a photo, and nobody who is on leave', () => {
+    expect(DEMO_TEAM.map((p) => p.topic).sort()).toEqual(TEAM.map((t) => TOPIC[t.key]).sort());
+    for (const p of DEMO_TEAM) expect(p.photo).toBe(`/team/${p.name.toLowerCase()}.webp`);
+    expect(JSON.stringify([TEAM, DEMO_TEAM])).not.toMatch(/mc?a?c?kenzie/i);
+  });
+
+  it('says "Call the office" unless the person has a line of their own', () => {
+    const jon = personOf(DEMO_TEAM, 'jon');
+    expect(callWords(jon, DEMO_TEAM)).toBe('Call the office');
+    expect(callWords({ ...jon, phone: '(817) 555-0100' }, DEMO_TEAM)).toBe('Call Jon');
+    expect(personOf([], 'repairs')).toMatchObject({ name: 'Repairs', phone: OFFICE, photo: null });
+  });
+});
+
+describe('when the page does not load', () => {
+  it('tells a closed page from one that can still open', () => {
+    expect(failure(404)).toMatchObject({ title: ['This page', 'is not open.'], again: false });
+    for (const status of [0, 429, 500, 502]) {
+      const f = failure(status);
+      expect(f.again).toBe(true);
+      expect(f.title.join(' ')).not.toContain('not open');
+    }
+    expect(new Set([0, 429, 500].map((s) => failure(s).line)).size).toBe(3);
   });
 });
 
@@ -74,8 +157,12 @@ describe('the page', () => {
     expect(findAddress('1')).toBeNull();
   });
 
-  it('takes longer from yes to rented when the owner waits for more', () => {
-    expect(plan(35).at(-1)!.day - plan(20).at(-1)!.day).toBe(15);
+  it('gives a time only to the step we have one for', () => {
+    expect(plan(35).filter((s) => s.time).map((s) => [s.key, s.time])).toEqual([['approved', 'about 35 days']]);
+  });
+
+  it('names no street near the lead', () => {
+    for (const n of LEADS.flatMap((l) => l.homes).flatMap((h) => h.nearby)) expect(Object.keys(n).sort()).toEqual(['beds', 'days', 'rentCents', 'sqft']);
   });
 });
 
@@ -95,11 +182,45 @@ describe('what the lead opened', () => {
     expect(openedBy('priya')).toEqual([]);
   });
 
+  it('counts the first screen once a visit, and again after a fresh start', () => {
+    expect([firstVisit('v'), firstVisit('v'), firstVisit('w')]).toEqual([true, false, true]);
+    forget('v');
+    expect(firstVisit('v')).toBe(true);
+  });
+
+  it('keeps a typed email in this browser, for that page only, until it is taken away', () => {
+    keepEmail('priya', 'sample@example.com');
+    expect([myEmail('priya'), myEmail('marcus')]).toEqual(['sample@example.com', '']);
+    keepEmail('priya', '');
+    expect(myEmail('priya')).toBe('');
+  });
+
   it('gives Jon the most telling thing first', () => {
     const o = (kind: 'page' | 'paper' | 'price' | 'question', key: string, label = key) => ({ t: 1, kind, key, label });
     expect(callNote([])).toBe('Not opened yet.');
+    expect(callNote([o('page', 'map')])).toContain('first screen');
+    expect(callNote([o('page', 'map'), o('page', 'team')])).toContain('looked around');
     expect(callNote([o('question', 'person', 'Is mold covered?'), o('paper', 'agreement'), o('page', 'team')])).toContain('Is mold covered?');
     expect(callNote([o('paper', 'agreement'), o('page', 'team')])).toContain('agreement');
     expect(callNote([o('price', 'wait', '$2,740')])).toContain('$2,740');
+  });
+});
+
+describe('a price they chose', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('counts once they stay on it: not when they pass it, come back or only touch the slider', () => {
+    const said: number[] = [];
+    const price = whenSettled(0, (v) => said.push(v), 1000);
+    price.set(0); vi.advanceTimersByTime(5000);
+    expect(said).toEqual([]);
+    for (const v of [0.1, 0.2, 0.3]) { price.set(v); vi.advanceTimersByTime(200); }
+    vi.advanceTimersByTime(1000);
+    expect(said).toEqual([0.3]);
+    price.set(0.3); price.set(0.6); price.set(0.3); vi.advanceTimersByTime(5000);
+    expect(said).toEqual([0.3]);
+    price.set(1); price.stop(); vi.advanceTimersByTime(5000);
+    expect(said).toEqual([0.3]);
   });
 });
