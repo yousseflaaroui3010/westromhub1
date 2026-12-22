@@ -7,10 +7,11 @@ import { fmtDate, money } from '../ui';
  * facts are Rentvine's (lease dates, the notice, the move-out, the next lease,
  * the listing), PropertyMeld's (the work after the move-out) and the files on
  * the lease and the home (the walk report, photos, the deposit letter,
- * invoices). Only facts are written: a step we cannot date says "to come", a
- * floor we know nothing about stays empty, and why a tenancy ended, how long
- * turnovers usually take or whether a lease is signed are never guessed (the
- * records do not say). The demo's turnover home keeps its full sample story.
+ * invoices). Only facts are written: a floor we know nothing about stays empty,
+ * and so does what has not happened. Never guessed, because the records do not
+ * say: whether a tenant renews, why or how a tenancy ended, how long turnovers
+ * usually take, whether a lease is signed, what the next step will be. The
+ * demo's turnover home keeps its full sample story.
  */
 
 const DAY = 86_400_000;
@@ -20,6 +21,7 @@ const long = (d: string) => fmtDate(d, { month: 'long', day: 'numeric', year: 'n
 
 /** Texas: the deposit accounting is due 30 days after the tenant surrenders the home. */
 const DEPOSIT_DAYS = 30;
+const DEPOSIT_NOTE = 'Due 30 days after the move-out.';
 
 const order = (k: FloorKey) => FLOORS.findIndex((f) => f.key === k);
 
@@ -53,6 +55,7 @@ export function floorOf(h: Home, today = new Date()): FloorKey {
 
 export const floorName = (k: FloorKey) => FLOORS.find((f) => f.key === k)!.name;
 
+/** `melds`: the home's work requests; left out when we cannot read them (then nothing is said about them). */
 export interface StoryFacts { melds?: MeldItem[] }
 
 export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts = {}): HomeStory {
@@ -79,7 +82,7 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
   const ended = !!(t?.previous || moveOut);
   if (lease && current !== 'ready' && current !== 'market' && current !== 'movein') {
     ms.push({ floor: 'lived', state: state('lived'), title: 'Lease started', date: lease.start ?? undefined,
-      note: lease.monthToMonth ? 'Now month to month.' : lease.end ? `Runs until ${long(lease.end)}.` : undefined });
+      note: lease.monthToMonth ? 'Now month to month.' : lease.end ? `End date ${long(lease.end)}.` : undefined });
   } else if (t?.previous?.start || moveOut) {
     ms.push({ floor: 'lived', state: 'done', title: 'Last tenancy', date: t?.previous?.start ?? undefined, note: moveOut ? `Until ${long(moveOut)}.` : undefined });
   }
@@ -87,15 +90,16 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
   const onTime = u ? u.payments.filter((p) => p === 'paid').length : 0;
   if (counted && current === 'lived') ms.push({ floor: 'lived', state: 'now', title: `Rent on time ${onTime} of the last ${counted} months` });
 
-  // Renewal: the outcome only (owner decision, 2026-12-01).
+  // Renewal: the lease's end date and, later, the outcome (owner decision, 2026-12-01).
+  // A home is here because that date is near: not proof that a renewal was offered.
+  // A tenant who left may have left early, so nothing here says "not renewed".
   if (current === 'renewal' && lease) {
-    ms.push({ floor: 'renewal', state: 'now', title: 'Renewal under way', note: 'You will see the outcome here.' });
-    if (lease.end) ms.push({ floor: 'renewal', state: 'next', title: 'Lease ends', date: lease.end });
+    ms.push({ floor: 'renewal', state: 'now', title: lease.end && lease.end < now ? 'The lease is past its end date' : 'The lease ends soon', date: lease.end ?? undefined, note: 'You will see the outcome here.' });
   } else if (current === 'lived' && lease?.end && !lease.monthToMonth) {
-    ms.push({ floor: 'renewal', state: 'next', title: 'Lease ends', date: lease.end });
-  } else if (past('renewal') && (ended || t?.notice || t?.expectedMoveOut)) {
-    // Not whose choice it was: the records do not say.
-    ms.push({ floor: 'renewal', state: 'done', title: 'Lease not renewed', date: t?.notice ?? undefined });
+    ms.push({ floor: 'renewal', state: 'next', title: 'Lease end date', date: lease.end });
+  } else if (past('renewal')) {
+    const end = lease ? (lease.monthToMonth ? null : lease.end) : t?.previous?.end;
+    if (end) ms.push({ floor: 'renewal', state: end > now ? 'next' : 'done', title: 'Lease end date', date: end });
   }
 
   // Moving out: the notice, the move-out day, the walk, the deposit letter.
@@ -103,24 +107,25 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
     if (t?.notice) ms.push({ floor: 'moveout', state: 'done', title: 'Notice received', date: t.notice, proof: proof('notice', 'Notice to vacate', 'Notices') });
     const out = moveOut ?? t?.expectedMoveOut ?? null;
     if (current === 'moveout') {
-      ms.push({ floor: 'moveout', state: 'now', title: out ? `Moving out ${fmtDate(out, { month: 'long', day: 'numeric' })}` : 'Move-out date being set' });
-      ms.push({ floor: 'moveout', state: 'next', title: 'Move-out walk', date: out ?? undefined, note: 'Keys back, every room photographed.' });
-      if (out) ms.push({ floor: 'moveout', state: 'next', title: 'Deposit letter to the tenant', date: addDays(out, DEPOSIT_DAYS) });
+      ms.push({ floor: 'moveout', state: 'now', title: out ? `Move-out expected ${long(out)}` : 'No move-out date on record yet' });
+      if (out && lease?.depositCents) ms.push({ floor: 'moveout', state: 'next', title: 'Deposit letter to the tenant', date: addDays(out, DEPOSIT_DAYS), note: DEPOSIT_NOTE });
     } else {
       if (moveOut) ms.push({ floor: 'moveout', state: 'done', title: 'Moved out', date: moveOut });
       else if (closed) ms.push({ floor: 'moveout', state: 'done', title: 'Lease closed', date: closed, note: 'No move-out date on record.' });
       const walk = proof('walk', 'Walk report', 'Walk reports');
-      if (walk) ms.push({ floor: 'moveout', state: 'done', title: 'Move-out walk report', date: fileOf('walk')[0]?.date ?? undefined, proof: walk });
+      if (walk) ms.push({ floor: 'moveout', state: 'done', title: 'Walk report on file', date: fileOf('walk')[0]?.date ?? undefined, proof: walk });
       const deposit = proof('deposit', 'Deposit letter', 'Deposit letters');
       if (deposit) ms.push({ floor: 'moveout', state: 'done', title: 'Deposit letter on file', date: fileOf('deposit')[0]?.date ?? undefined, proof: deposit });
-      else if (out && addDays(out, DEPOSIT_DAYS) >= now) ms.push({ floor: 'moveout', state: 'next', title: 'Deposit letter to the tenant', date: addDays(out, DEPOSIT_DAYS) });
+      else if (moveOut && addDays(moveOut, DEPOSIT_DAYS) >= now) ms.push({ floor: 'moveout', state: 'next', title: 'Deposit letter to the tenant', date: addDays(moveOut, DEPOSIT_DAYS), note: `If there was a deposit. ${DEPOSIT_NOTE}` });
     }
   }
 
   // Getting it ready: the work requested after the move-out (PropertyMeld), with photos and invoices.
   if (current === 'ready' || past('ready')) {
     const since = moveOut ?? closed ?? t?.notice ?? null;
-    const work = since ? (facts.melds ?? []).filter((m) => m.home === h.address && (m.opened ?? '') >= addDays(since, -7)) : [];
+    // A request names the address, not the unit: with several units it may be another tenant's.
+    const asked = h.units.length === 1 ? facts.melds : undefined;
+    const work = since ? (asked ?? []).filter((m) => m.home === h.address && (m.opened ?? '') >= addDays(since, -7)) : [];
     for (const m of [...work].sort((a, b) => (a.opened ?? '').localeCompare(b.opened ?? ''))) {
       ms.push({ floor: 'ready', state: m.open ? 'now' : 'done', title: m.title, date: (m.closed ?? m.opened) ?? undefined,
         note: m.open ? `Requested ${fmtDate(m.opened ?? now, { month: 'short', day: 'numeric' })}${m.ref ? ` · request ${m.ref}` : ''}` : m.ref ? `Request ${m.ref}` : undefined });
@@ -130,35 +135,31 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
     if (invoices) ms.push({ floor: 'ready', state: 'done', title: 'Bids and invoices', date: fileOf('invoice')[0]?.date ?? undefined, proof: invoices });
     if (photos) ms.push({ floor: 'ready', state: 'done', title: 'Photos of the home', date: fileOf('photo')[0]?.date ?? undefined, proof: photos });
     if (current === 'ready') {
-      if (!work.some((m) => m.open)) ms.push({ floor: 'ready', state: 'now', title: 'Between tenants', note: work.length ? 'No work request is open right now.' : 'No work request on record yet.' });
-      ms.push({ floor: 'ready', state: 'next', title: 'Walk after the work', note: 'Anything missed goes back to the vendor.' });
+      if (!work.some((m) => m.open)) ms.push({ floor: 'ready', state: 'now', title: ended ? 'Between tenants' : 'No tenant right now', note: !asked || !since ? undefined : work.length ? 'No work request is open right now.' : 'No work request on record yet.' });
     }
   }
 
   // On the market: the listing.
   const listing = u?.listing;
-  if (current === 'market' || (past('market') && t?.listing)) {
+  // A listing from before the last tenant moved in is how that tenant was found, not this turnover's.
+  const thisTime = !!t?.listing && (t.listing.advertised ?? t.listing.available ?? '') > (t.previous?.start ?? '');
+  if (current === 'market' || (past('market') && thisTime)) {
     const advertised = t?.listing?.advertised ?? (listing ? addDays(now, -listing.daysOnMarket) : null);
     ms.push({ floor: 'market', state: 'done', title: listing ? `Listed at ${money(listing.askingCents)}` : 'Listed', date: advertised ?? undefined,
       // The unit's rent in Rentvine, which is not always the advertised price.
       note: !listing && u?.rentCents ? `Rent on file: ${money(u.rentCents)} a month.` : undefined });
     if (t?.listing?.available) ms.push({ floor: 'market', state: t.listing.available <= now ? 'done' : 'next', title: 'Available to move in', date: t.listing.available });
     if (current === 'market') {
-      ms.push({ floor: 'market', state: 'now', title: listing ? `${listing.showings} ${listing.showings === 1 ? 'showing' : 'showings'}, ${listing.applications} ${listing.applications === 1 ? 'application' : 'applications'}` : 'Showings and applications',
-        note: listing?.feedback ? `What visitors said: “${listing.feedback}”` : 'We screen every application and call you before we sign.' });
+      ms.push({ floor: 'market', state: 'now', title: listing ? `${listing.showings} ${listing.showings === 1 ? 'showing' : 'showings'}, ${listing.applications} ${listing.applications === 1 ? 'application' : 'applications'}` : 'On the market now',
+        note: listing?.feedback ? `What visitors said: “${listing.feedback}”` : undefined });
     }
-  } else if (current === 'ready') {
-    ms.push({ floor: 'market', state: 'next', title: 'Price set with you, then listed' });
   }
 
   // Moving in: the next lease. Rentvine says it is pending, not whether it is signed.
   const next = t?.next;
   if (current === 'movein' && next) {
     ms.push({ floor: 'movein', state: 'done', title: 'New lease on file', note: next.start ? `Starts ${long(next.start)}.` : undefined });
-    ms.push({ floor: 'movein', state: 'now', title: 'Move-in and keys', date: next.moveIn ?? next.start ?? undefined });
-  } else if (order('movein') > at && current !== 'lived' && current !== 'renewal') {
-    ms.push({ floor: 'movein', state: 'next', title: 'Lease signed and funds in' });
-    ms.push({ floor: 'movein', state: 'next', title: 'Move-in and keys' });
+    ms.push({ floor: 'movein', state: 'now', title: next.moveIn ? 'Move-in date' : next.start ? 'The lease starts' : 'No move-in date on record yet', date: next.moveIn ?? next.start ?? undefined });
   }
 
   const turnoverStarted = ['ready', 'market', 'movein'].includes(current) ? moveOut ?? undefined : undefined;
@@ -170,12 +171,12 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
   ].filter(Boolean);
 
   const yourMove: Record<FloorKey, string> = {
-    lived: 'nothing. Rent comes in and we handle repairs; anything over your limit, we call you first.',
-    renewal: 'nothing. We will tell you the outcome here.',
-    moveout: 'nothing. We will add the move-out walk and the deposit letter here.',
-    ready: 'nothing right now. We will call or email you when the home is ready to price.',
-    market: 'nothing. We screen applications and call you before we sign.',
-    movein: 'nothing. We hand over the keys and the rent starts.',
+    lived: 'nothing here. When something changes, this page shows it.',
+    renewal: 'nothing here. The outcome shows on this page.',
+    moveout: 'nothing here. The walk report and the deposit letter show once they are on file.',
+    ready: 'nothing here. Work requests, bids and photos show once they are on file.',
+    market: 'nothing here. The next lease shows once it is on file.',
+    movein: 'nothing here. The home goes back to "Lived in" when the lease starts.',
   };
 
   return {

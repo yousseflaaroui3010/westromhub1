@@ -49,8 +49,8 @@ export function Frame({ label, who, menu, footnote, tone = 'paper', children, wa
     <div className="pf-root" ref={root} data-tone={tone}>
       <PlatLines />
       <header className="pf-bar">
-        <a href="#top" className="pf-logo" aria-label="Westrom Group, top of page">
-          <img src="/westrom-logo-512.webp" alt="" width={512} height={296} />
+        <a href="#top" className="pf-logo">
+          <img src="/westrom-logo-512.webp" alt="Westrom Group" width={512} height={296} />
           <span>{label}</span>
         </a>
         <div className="pf-bar-right">

@@ -116,9 +116,12 @@ export interface LeadHealth {
   held: number;
   deliveredLast24h: number;
   rentvineLastOkHoursAgo: number | null;
-  /** Owners' questions nobody has received (portal/ask.ts). */
+  /** Owners' and leads' questions nobody has received (portal/ask.ts). */
   questionsStuck: number;
 }
+
+/** A question nobody has received: given up on, or waiting over 90 minutes. Owners' and leads' alike. */
+export const STUCK_QUESTION = (sql: Sql) => sql`(status = 'dead' OR (status = 'pending' AND created_at < now() - interval '90 minutes'))`;
 
 /** Counts and ages only (no lead data). ok=false when leads are stuck. */
 export async function leadHealth(sql: Sql): Promise<LeadHealth> {
@@ -133,10 +136,10 @@ export async function leadHealth(sql: Sql): Promise<LeadHealth> {
     SELECT (extract(epoch FROM now() - last_ok_at) / 3600)::int AS h FROM rentvine_status WHERE id = 1`.catch(() => []);
   const rentvineLastOkHoursAgo = rv[0]?.h ?? null;
   const oldest = l.oldest ?? null;
-  // Owners' questions share the check: one nobody received must not sit unseen.
-  // Waiting over 90 minutes, or given up on; it stays red until a person closes it (status = 'closed').
+  // Questions share the check: one nobody received must not sit unseen. It stays
+  // red until a person closes it, on the staff page "Who answers".
   const [q] = await sql<{ n: number }[]>`
-    SELECT count(*)::int AS n FROM portal_question WHERE status = 'dead' OR (status = 'pending' AND created_at < now() - interval '90 minutes')`;
+    SELECT count(*)::int AS n FROM portal_question WHERE ${STUCK_QUESTION(sql)}`;
   const questionsStuck = q.n;
   const ok = questionsStuck === 0 && (oldest == null || oldest < 90) && l.dead === 0 && l.held === 0 && (rentvineLastOkHoursAgo == null || rentvineLastOkHoursAgo < 48);
   return { ok, pending: l.pending, oldestPendingMinutes: oldest, deadLast24h: l.dead, held: l.held, deliveredLast24h: l.delivered, rentvineLastOkHoursAgo, questionsStuck };

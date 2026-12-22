@@ -424,8 +424,13 @@ describe.skipIf(!url)('portal over HTTP', () => {
     mailDown = true;
     expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Please call me.' }, owner)).json()).toMatchObject({ ok: true, state: 'pending', to: 'Jon' });
     mailDown = false;
-    const mine = await (await get('/portfolios/501/team', owner)).json() as { sent: { text: string; to: string; sent: boolean }[] };
-    expect(mine.sent.map((x) => [x.text, x.to, x.sent])).toEqual([['Please call me.', 'Jon', false], ['Is the AC fixed?', 'Nathan', true]]);
+    const mine = await (await get('/portfolios/501/team', owner)).json() as { sent: { text: string; to: string; state: string }[] };
+    expect(mine.sent.map((x) => [x.text, x.to, x.state])).toEqual([['Please call me.', 'Jon', 'sending'], ['Is the AC fixed?', 'Nathan', 'sent']]);
+    // Given up on, or closed by a person without it being sent: the owner is told to call.
+    for (const [status, state] of [['dead', 'call'], ['closed', 'call'], ['pending', 'sending']]) {
+      await sql`UPDATE portal_question SET status = ${status} WHERE mail->>'text' = 'Please call me.'`;
+      expect((await (await get('/portfolios/501/team', owner)).json() as typeof mine).sent[0].state).toBe(state);
+    }
   });
 
   it('refuses a stranger, another portfolio, a home that is not theirs, and an empty question', async () => {
@@ -450,6 +455,37 @@ describe.skipIf(!url)('portal over HTTP', () => {
     expect((await post('/team', change, staff)).status).toBe(200);
     await post('/portfolios/501/ask', { topic: 'money', text: 'When am I paid?' }, owner);
     expect(mails.at(-1)!.to.email).toBe('alina@westromgroup.com');
+    expect((await post('/team', { ...change, email: '' }, staff)).status).toBe(400);
+    expect((await post('/team', { ...change, email: 'a,b@westromgroup.com' }, staff)).status).toBe(400);
+  });
+
+  it('shows the photo of whoever answers now, and staff give a topic back in one press', async () => {
+    type Team = { team: { topic: string; name: string; photo: string | null; cc?: string | null; ccPhoto?: string | null; usual?: string | null }[]; stuck: unknown[] };
+    const money = async (path: string, who: string) => (await (await get(path, who)).json() as Team).team.find((m) => m.topic === 'money')!;
+    // Alina covers: no photo of them, and never the photo of the person they cover for.
+    expect(await money('/portfolios/501/team', owner)).toMatchObject({ name: 'Alina', photo: null });
+    expect(await money('/portfolios/501/team', owner)).not.toHaveProperty('ccPhoto');
+    expect(await money('/team', staff)).toMatchObject({ name: 'Alina', usual: 'Raeann' });
+    await post('/team', { topic: 'money', name: 'Heather', title: 'Assistant Property Manager', email: 'heather@westromgroup.com', phone: '(817) 445-1108' }, staff);
+    expect((await money('/portfolios/501/team', owner)).photo).toBe('/team/heather.webp');
+    expect((await post('/team', { topic: 'money', usual: true }, owner)).status).toBe(403);
+    expect((await post('/team', { topic: 'money', usual: true }, staff)).status).toBe(200);
+    expect(await money('/team', staff)).toMatchObject({ name: 'Raeann', photo: '/team/raeann.webp', usual: null });
+    const repairs = (await (await get('/portfolios/501/team', staff)).json() as Team).team[0];
+    expect(repairs).toMatchObject({ photo: '/team/nathan.webp', cc: 'al@westromgroup.com', ccPhoto: '/team/al.webp' });
+    expect((await (await get('/team', staff)).json() as Team).team.every((m) => m.photo)).toBe(true);
+  });
+
+  it('shows staff, and only staff, the questions nobody got, until someone has called', async () => {
+    await sql`UPDATE portal_question SET status = 'dead' WHERE mail->>'text' = 'Please call me.'`;
+    expect((await get('/team')).status).toBe(401);
+    expect((await get('/team', owner)).status).toBe(403);
+    const { stuck } = await (await get('/team', staff)).json() as { stuck: { id: string; text: string; email: string }[] };
+    expect(stuck).toMatchObject([{ text: 'Please call me.', email: 'andrew@example.com', to: 'Jon', who: 'owner' }]);
+    expect((await post('/team/called', { id: stuck[0].id }, owner)).status).toBe(403);
+    expect((await post('/team/called', { id: 'x' }, staff)).status).toBe(404);
+    expect((await post('/team/called', { id: stuck[0].id }, staff)).status).toBe(200);
+    expect((await (await get('/team', staff)).json() as { stuck: unknown[] }).stuck).toEqual([]);
   });
 
   it('serves the photo from cdn.rentvine.com only, to people on the portfolio', async () => {

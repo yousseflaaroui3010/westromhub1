@@ -8,7 +8,7 @@
   --paper-2: #e8e3d7;
   --ink: #16171a;
   --ink-2: #4b4c50;
-  --ink-3: #85827a;
+  --ink-3: #67645c; /* 4.6:1 on the darkest paper */
   --navy: #0f1c2e;
   --on-navy: #efeae0;
   --on-navy-2: #a8afbb;
@@ -39,7 +39,7 @@
   --bg: var(--navy);
   --fg: var(--on-navy);
   --fg-2: var(--on-navy-2);
-  --fg-3: #7d8697;
+  --fg-3: #9aa3b2;
   --rule: rgba(239, 234, 224, 0.16);
   --accent: var(--red-light);
 }
@@ -242,7 +242,7 @@ html.pf-html, html.pf-html body { background: #f2efe7; scroll-padding-top: 96px;
 .pf-market p b { color: var(--fg); font-weight: 600; }
 
 /* ── drawer ──────────────────────────────────────────── */
-.pf-root > .pf-drawer-wrap { position: fixed; inset: 0; z-index: 95; display: flex; justify-content: flex-end; background: rgba(15, 28, 46, 0.42); backdrop-filter: blur(3px); animation: pf-fade 0.3s both; }
+.pf-root > .pf-drawer-wrap, .mx-area > .pf-drawer-wrap { position: fixed; inset: 0; z-index: 95; display: flex; justify-content: flex-end; background: rgba(15, 28, 46, 0.42); backdrop-filter: blur(3px); animation: pf-fade 0.3s both; }
 .pf-drawer {
   --bg: var(--paper); --fg: var(--ink); --fg-2: var(--ink-2); --fg-3: var(--ink-3); --rule: rgba(22, 23, 26, 0.14); --accent: var(--red);
   position: relative; width: min(640px, 100%); height: 100%; overflow-y: auto; background: var(--paper); color: var(--ink); animation: pf-slide 0.6s var(--ease) both;
@@ -309,7 +309,7 @@ html.pf-html, html.pf-html body { background: #f2efe7; scroll-padding-top: 96px;
 }
 
 .pf-links { display: flex; gap: 22px; margin-top: 18px; font-size: 13px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
-.pf-links a { color: var(--fg); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--accent); }
+.pf-links a { display: inline-flex; align-items: center; min-height: 28px; color: var(--fg); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--accent); }
 .pf-links a:hover { color: var(--accent); }
 .pf-footer-small { margin-top: 40px; text-align: center; font-size: 12.5px; letter-spacing: 0.06em; color: var(--fg-3); }
 
@@ -482,7 +482,7 @@ select.pf-input { padding-right: 24px; }
 .pf-step.is-next .pf-step-title { font-weight: 500; color: var(--fg-2); }
 .pf-step-date { margin-left: auto; font-size: 13px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .pf-step-note { margin-top: 6px; font-size: 15px; line-height: 1.55; color: var(--fg-2); }
-.pf-step-proof { margin-top: 10px; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--glow); text-decoration: none; border-bottom: 1px solid rgba(255, 207, 122, 0.35); }
+.pf-step-proof { margin-top: 10px; display: inline-flex; align-items: center; min-height: 28px; gap: 7px; font-size: 14px; color: var(--glow); text-decoration: none; border-bottom: 1px solid rgba(255, 207, 122, 0.35); }
 .pf-step-details { margin-top: 10px; }
 .pf-step-details .pf-link-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; background: none; border: 0; padding: 0; }
 .pf-step-details .pf-link-btn svg { transition: transform 0.3s var(--ease); }
@@ -507,3 +507,9 @@ select.pf-input { padding-right: 24px; }
 @media (prefers-reduced-motion: reduce) {
   .pf-floor.is-now .pf-floor-windows i, .pf-step.is-now .pf-step-dot { animation: none; }
 }
+
+/* Staff start page: the two things staff come for besides an owner. */
+.pf-staff-links { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 18px; }
+.pf-staff-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 17px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.pf-picker .pf-alert { margin-top: 24px; font-size: 16px; font-weight: 600; }
+.pf-picker .pf-alert a { text-decoration: underline; text-underline-offset: 3px; }
