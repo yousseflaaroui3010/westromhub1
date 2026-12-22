@@ -7,6 +7,9 @@ import { Frame, type MenuItem } from './Frame';
 import { BlobReveal, HouseArt, HouseBlueprint } from './HouseArt';
 import { Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, Updates } from './sections';
 import { Reveal, fmtDate } from './ui';
+import { call } from './api';
+import LeadPage from './lead/LeadPage';
+import { LeadsDesk } from './lead/LeadsDesk';
 import { Experience } from './map/Experience';
 import type { AskApi, Sent, TeamAnswer } from './map/TeamArea';
 import './map/map.css';
@@ -16,22 +19,13 @@ import './map/map.css';
 // decides access and cuts the data down by role before sending it.
 
 type Me = { user: { email: string; name: string; staff: boolean } | null; portfolios?: { id: string; role: Role; name: string | null }[] };
-type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
-
-async function call<T>(path: string, body?: unknown): Promise<Result<T>> {
-  try {
-    const res = await fetch(`/api/portal${path}`, body === undefined
-      ? { credentials: 'same-origin' }
-      : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) return { ok: true, data: data as T };
-    return { ok: false, status: res.status, error: (data as { error?: string }).error ?? 'Something went wrong. Please try again.' };
-  } catch {
-    return { ok: false, status: 0, error: 'You seem to be offline. Check the connection and try again.' };
-  }
+/** /portfolio/lead/<link> opens without signing in; everything else is for a signed-in owner or staff. */
+export default function RealPortfolio() {
+  const token = useLocation().pathname.match(/^\/portfolio\/lead\/([\w-]{22})\/?$/)?.[1];
+  return token ? <LeadPage token={token} /> : <SignedIn />;
 }
 
-export default function RealPortfolio() {
+function SignedIn() {
   const location = useLocation();
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
@@ -46,7 +40,8 @@ export default function RealPortfolio() {
   const path = location.pathname.replace(/\/+$/, '');
   const id = path.match(/^\/portfolio\/(\d{1,12})$/)?.[1];
   // Old links from the first version (/portfolio/setup, /portfolio/invite) and anything else land on sign-in.
-  useEffect(() => { if (path !== '/portfolio' && !id) navigate('/portfolio', { replace: true }); }, [path, id, navigate]);
+  const desk = path === '/portfolio/leads';
+  useEffect(() => { if (path !== '/portfolio' && !id && !desk) navigate('/portfolio', { replace: true }); }, [path, id, desk, navigate]);
 
   useEffect(() => { document.title = 'Owner portfolio · Westrom Group'; }, [path]);
 
@@ -56,6 +51,7 @@ export default function RealPortfolio() {
   const signOut = async () => { await call('/logout', {}); setMe({ user: null }); navigate('/portfolio'); };
   const who = { name: me.user.name, role: me.user.staff ? 'Westrom Group staff' : undefined };
 
+  if (desk && me.user.staff) return <LeadsDesk who={who} menu={[{ label: 'All portfolios', onClick: () => navigate('/portfolio') }, { label: 'Sign out', onClick: signOut, quiet: true }]} />;
   if (id) return <PortfolioPage id={id} me={me} who={who} onSignOut={signOut} />;
   if (me.user.staff) return <StaffPicker who={who} onSignOut={signOut} />;
   const mine = me.portfolios ?? [];
@@ -207,11 +203,12 @@ function StaffPicker({ who, onSignOut }: { who: { name: string; role?: string };
     .filter((p) => !q || `${p.name} ${p.cities.join(' ')}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (b.photos ?? 0) / b.homes - (a.photos ?? 0) / a.homes || (b.photos ?? 0) - (a.photos ?? 0) || a.name.localeCompare(b.name));
   return (
-    <Frame label="Owner portfolio" who={who} menu={[{ label: 'Sign out', onClick: onSignOut }]} watchKey={String(cat?.portfolios.length)}>
+    <Frame label="Owner portfolio" who={who} menu={[{ label: 'Leads', onClick: () => navigate('/portfolio/leads') }, { label: 'Sign out', onClick: onSignOut, quiet: true }]} watchKey={String(cat?.portfolios.length)}>
       <section className="pf-chapter pf-picker" data-tone="paper" id="top">
         <Reveal className="pf-chapter-in">
           <p className="pf-kicker">Westrom Group staff</p>
           <h1 className="pf-title">Every portfolio, <em>one search away.</em></h1>
+          <p className="pf-lede"><a href="/portfolio/leads" onClick={(e) => { e.preventDefault(); navigate('/portfolio/leads'); }}>Make a page for a new lead</a></p>
           {error && <p className="pf-alert" role="alert">{error}</p>}
           {!cat || cat.state !== 'ready' ? (
             <p className="pf-lede">Reading the portfolio list from Rentvine. The first time takes a minute or two; after that it is kept for six hours.</p>

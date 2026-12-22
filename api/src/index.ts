@@ -9,6 +9,7 @@ import { connect, migrate, readSecret, readSecretStrict, withRetry } from './db'
 import { rentvineClient } from './rentvine/sync';
 import { googleStreetView } from './portal/streetview';
 import { propertyMeld } from './portal/meld';
+import { tarrantCounty } from './portal/county';
 import { n8nCodeSender, n8nQuestionSender } from './portal/send';
 import { pgLeadStore, leadHealth } from './leads/store';
 import { dbEstimator } from './estimator/indexCache';
@@ -140,6 +141,7 @@ async function main() {
       sendQuestion: env.N8N_LEAD_WEBHOOK_BASE && gatewaySecret
         ? n8nQuestionSender(env.N8N_LEAD_WEBHOOK_BASE.replace(/\/+$/, ''), gatewaySecret)
         : null,
+      county: tarrantCounty(),
       staffDomains: list(env.PORTAL_STAFF_DOMAINS, 'westromgroup.com'),
       // Street pictures for homes Rentvine has no picture of: Railway variable GOOGLE_MAPS_API_KEY
       // or app_secret google_maps_api_key (a Google Maps Platform key with the Street View Static API on).

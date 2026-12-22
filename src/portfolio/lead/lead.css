@@ -93,11 +93,6 @@
 .lx-paper { flex: 1; min-width: 0; }
 .lx-paper b { display: block; font-size: 16px; }
 .lx-paper small { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
-.lx-points { margin: 0; padding: 0; list-style: none; }
-.lx-points li { display: flex; gap: 10px; padding: 11px 0; border-top: 1px solid #e6e1d6; font-size: 16px; }
-.lx-points svg { flex: none; margin-top: 5px; color: var(--mx-paid); }
-
-/* The team */
 
 /* Ask */
 .lx-ask { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 10px 8px 20px; border-radius: 32px; background: #fff; border: 2px solid var(--rule); transition: border-color 0.2s; }
@@ -199,4 +194,68 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .lx *, .lx-jon *, .lx-hero { animation: none !important; transition: none !important; }
+}
+
+/* A real home: its street picture, Jon's sentence, the rooms question */
+.lx-photo { position: relative; display: block; overflow: hidden; }
+.lx-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lx-photo small { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 6px; background: rgba(22, 23, 26, 0.72); color: #fff; font-size: 12px; }
+.lx-jonsays { margin: 26px 0 0; padding: 4px 0 4px 20px; border-left: 3px solid var(--hue); max-width: 68ch; }
+.lx-jonsays p { font-size: 16.5px; line-height: 1.55; color: var(--ink); }
+.lx-jonsays cite { display: block; margin-top: 6px; font-style: normal; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.lx-room { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.lx-room input { width: 72px; height: 44px; padding: 0 10px; border: 1.5px solid #8f8b81; border-radius: 12px; background: #fff; font: inherit; font-size: 17px; }
+.lx-paper small i { margin-left: 6px; font-style: normal; color: #6b6860; white-space: nowrap; }
+.lx-person { flex-wrap: wrap; }
+.lx-person > .pf-alert { flex-basis: 100%; }
+.lx-mail { flex: 1 1 260px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.lx-mail input { display: block; width: 100%; height: 46px; margin-top: 5px; padding: 0 14px; border: 1.5px solid #8f8b81; border-radius: 12px; background: #fff; font: inherit; font-size: 16px; }
+.lx-staffbar { position: relative; z-index: 2; margin: 0; padding: 88px max(16px, 4vw) 10px; background: #fff4d6; font-size: 14.5px; text-align: center; color: #16171a; }
+
+/* Westrom's desk */
+.lx-status { min-height: 24px; margin-top: 10px; font-size: 15px; color: var(--ink-2); }
+.lx-details, .lx-choose, .lx-made { margin-top: 8px; padding: clamp(18px, 3vw, 30px); border-radius: 26px; background: #fff; border: 1px solid var(--rule); animation: mx-up 0.4s var(--ease) both; }
+.lx-details .mx-edit { margin-top: 20px; }
+.lx-details .is-wide { grid-column: 1 / -1; }
+.mx-edit-field select { width: 100%; height: 50px; padding: 0 12px; border: 1.5px solid #8f8b81; border-radius: 14px; background: #fff; font: inherit; font-size: 16px; }
+.lx-details > .mx-btn { margin-top: 22px; }
+.lx-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; }
+.lx-price { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px; margin: 0; padding: 12px 16px 18px; border: 1.5px solid var(--rule); border-radius: 20px; }
+.lx-price legend { padding: 0 6px; font-size: 15px; font-weight: 650; }
+.lx-price label { font-size: 14px; color: var(--ink-2); }
+.lx-price span { display: flex; align-items: center; margin-top: 4px; border: 1.5px solid #8f8b81; border-radius: 12px; background: #fff; }
+.lx-price span:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(22, 23, 26, 0.1); }
+.lx-price i { padding-left: 12px; font-style: normal; font-size: 20px; color: var(--ink-2); }
+.lx-price input { width: 100%; min-width: 0; height: 50px; padding: 0 12px; border: 0; outline: 0; background: none; font: inherit; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lx-near { margin-top: 14px; font-size: 15px; }
+.lx-near summary, .lx-call summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+.lx-near summary::-webkit-details-marker, .lx-call summary::-webkit-details-marker { display: none; }
+.lx-choose button { display: block; width: 100%; margin-top: 10px; padding: 14px 18px; border-radius: 16px; background: var(--paper) !important; text-align: left; font-size: 16px; }
+.lx-choose small { display: block; margin-top: 3px; font-size: 14px; color: var(--ink-2); }
+.lx-made p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; font-size: 17px; }
+.lx-made svg { color: var(--mx-rv); }
+.lx-copy { display: flex; flex: 1 1 340px; gap: 8px; min-width: 0; }
+.lx-copy input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font: inherit; font-size: 14px; color: var(--ink-2); text-overflow: ellipsis; }
+.lx-copy .mx-btn { flex: none; }
+.lx-copy .mx-btn svg { color: inherit; }
+.lx-lead-foot { flex-wrap: wrap; }
+.lx-lead-foot .mx-link { min-height: 44px; margin-top: 0; font: 650 14.5px/1.4 var(--sans); }
+.lx-sure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 14px; }
+.lx-edit { padding: 0 0 16px; }
+.lx-edit > .mx-btn { margin-top: 14px; }
+.lx-call { border-top: 1px solid var(--rule); margin-top: 14px; }
+.lx-call h4 { margin: 14px 0 6px; font-size: 15px; font-weight: 650; }
+.lx-call ol { list-style: decimal; }
+.lx-call ul { list-style: disc; }
+.lx-call dl { margin: 0; }
+.lx-call dl div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rule); font-size: 15px; }
+.lx-call dt { color: var(--ink-2); }
+.lx-call dd { margin: 0; font-weight: 600; }
+.lx-call ol, .lx-call ul { margin: 0 0 14px; padding-left: 22px; font-size: 16px; line-height: 1.5; }
+.lx-call ol li { padding: 4px 0; }
+@media (max-width: 760px) {
+  .lx-prices { grid-template-columns: 1fr; }
+  .lx-copy { flex-wrap: wrap; }
+  .lx-copy .mx-btn { width: 100%; justify-content: center; }
+  .lx-call dl div { grid-template-columns: 104px 1fr; }
 }

@@ -60,7 +60,7 @@ export type QuestionSender = (mail: QuestionMail) => Promise<void>;
 
 export const MAX_QUESTION_TRIES = 30;
 
-export interface NewQuestion { portfolioId: string; userId: string; topic: AskTopic; mail: Omit<QuestionMail, 'id'> }
+export interface NewQuestion { portfolioId: string; /** Null: a lead, who has no account. */ userId: string | null; topic: AskTopic; mail: Omit<QuestionMail, 'id'> }
 
 /** Save a question and try to send it now. Saved is the promise; 'pending' means the worker has it. */
 export async function askNow(sql: Sql, q: NewQuestion, send: QuestionSender): Promise<'sent' | 'pending'> {

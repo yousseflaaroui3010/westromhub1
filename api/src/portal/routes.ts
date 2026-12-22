@@ -25,6 +25,8 @@ import { imageType } from './image';
 import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
 import type { MeldReader } from './meld';
 import type { StreetView } from './streetview';
+import type { County } from './county';
+import { mountLeads } from './leads';
 import { askNow, isTopic, teamOf, type QuestionSender } from './ask';
 import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
@@ -50,6 +52,8 @@ export interface PortalDeps {
   streetView?: StreetView | null;
   /** Maintenance requests per home (PropertyMeld); null while it is not set up. */
   melds?: MeldReader | null;
+  /** The county's public property file, for lead pages (null: facts are typed by hand). */
+  county?: County | null;
   /** Keep Rentvine's lists warm in the background (off in tests). */
   warm?: boolean;
   fetchImpl?: typeof fetch;
@@ -697,6 +701,9 @@ export function portalRoutes(deps: PortalDeps) {
     await audit(c, 'team_changed', user.id, null, `${b.topic}: ${email}`);
     return c.json({ ok: true });
   });
+
+  // ── Lead pages ──────────────────────────────────────────────────────────
+  mountLeads(app, { sql, county: deps.county ?? null, estimate: deps.estimate, streetView: deps.streetView ?? null, sendQuestion: deps.sendQuestion ?? null, now, limited, audit, json, ip: getClientIp });
 
   // ── People on a portfolio ───────────────────────────────────────────────
   // Owners come from Rentvine (they sign in with the email Rentvine has).

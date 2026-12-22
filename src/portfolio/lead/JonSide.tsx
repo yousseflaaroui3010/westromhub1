@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, Check, CircleHelp, FileText, House, MapPin, Phone, Tag, UserRound } from 'lucide-react';
+import { ArrowRight, Check, MapPin } from 'lucide-react';
 import { HouseArt } from '../HouseArt';
 import { reducedMotion } from '../ui';
-import { LEADS, callNote, findAddress, forget, openedBy, type Lead, type Opened } from './lead';
+import { LeadCard } from './LeadCard';
+import { LEADS, findAddress, forget, openedBy, type Lead } from './lead';
 import './lead.css';
 
-const ICON = { page: House, paper: FileText, price: Tag, question: CircleHelp, person: UserRound, fact: Check } as const;
-const ago = (t: number, now: number) => {
-  const m = Math.max(0, Math.round((now - t) / 60_000));
-  return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
-};
 const STEPS = ['County record', 'Picture', 'Nearby rents', 'Page ready'];
 
 /** What Westrom sees: make a page from an address, and who opened what. */
@@ -29,7 +25,14 @@ export function JonSide({ onOpen }: { onOpen: (lead: string, index: number) => v
       <h1 className="mx-headline">One address, <em>one page.</em></h1>
       <Maker onOpen={onOpen} />
       <h2 className="mx-group-head">Who opened what</h2>
-      <ul className="lx-leads">{rows.map(({ lead, log }) => <LeadRow key={lead.key} lead={lead} log={log} now={now} onOpen={onOpen} onForget={() => { forget(lead.key); setNow(Date.now()); }} />)}</ul>
+      <ul className="lx-leads">{rows.map(({ lead, log }) => (
+        <LeadCard key={lead.key} name={lead.name} line={lead.homes.map((h) => h.home.address).join(' · ')} log={log} now={now}>
+          <div className="lx-lead-foot">
+            <button type="button" className="mx-btn" onClick={() => onOpen(lead.key, 0)}>Open their page <ArrowRight size={16} aria-hidden="true" /></button>
+            {log.length > 0 && <button type="button" className="mx-link" onClick={() => { forget(lead.key); setNow(Date.now()); }}>Start over</button>}
+          </div>
+        </LeadCard>
+      ))}</ul>
     </section>
   );
 }
@@ -71,28 +74,5 @@ function Maker({ onOpen }: { onOpen: (lead: string, index: number) => void }) {
         </p>
       )}
     </div>
-  );
-}
-
-function LeadRow({ lead, log, now, onOpen, onForget }: { lead: Lead; log: Opened[]; now: number; onOpen: (lead: string, index: number) => void; onForget: () => void }) {
-  const last = log.at(-1);
-  const warm = !!last && now - last.t < 10 * 60_000;
-  return (
-    <li className={`lx-lead${warm ? ' is-warm' : ''}`}>
-      <div className="lx-lead-head">
-        <span><b>{lead.name}</b><small>{lead.homes.map((h) => h.home.address).join(' · ')}</small></span>
-        <em>{warm ? <><Phone size={14} aria-hidden="true" /> Call now</> : last ? `${ago(last.t, now)} ago` : 'Not opened'}</em>
-      </div>
-      <p className="lx-note">{callNote(log)}</p>
-      {log.length > 0 && (
-        <ol className="lx-log">
-          {log.slice(-6).reverse().map((o) => { const Icon = ICON[o.kind]; return <li key={`${o.t}-${o.key}`}><Icon size={15} aria-hidden="true" /><span>{o.label}</span><time>{ago(o.t, now)}</time></li>; })}
-        </ol>
-      )}
-      <div className="lx-lead-foot">
-        <button type="button" className="mx-btn" onClick={() => onOpen(lead.key, 0)}>Open their page <ArrowRight size={16} aria-hidden="true" /></button>
-        {log.length > 0 && <button type="button" className="mx-link" onClick={onForget}>Start over</button>}
-      </div>
-    </li>
   );
 }

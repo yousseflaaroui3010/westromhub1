@@ -61,9 +61,10 @@ describe('questions', () => {
 });
 
 describe('the page', () => {
-  it('has the 11 papers, each one a link or a sample', () => {
-    expect(PAPERS).toHaveLength(11);
-    for (const p of PAPERS) expect(!!p.href !== !!p.points).toBe(true);
+  it('has the 12 papers of Jon’s email, each one a link', () => {
+    expect(PAPERS).toHaveLength(12);
+    expect(new Set(PAPERS.map((p) => p.href)).size).toBe(12);
+    for (const p of PAPERS) expect(p.href).toMatch(/^https:\/\/links\.gogoodjuju\.com\/l\/[\w-]+$/);
   });
 
   it('knows its invented addresses and no others', () => {
