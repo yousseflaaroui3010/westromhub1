@@ -159,7 +159,7 @@ const EVENT_KINDS = new Set(['page', 'paper', 'price', 'question', 'person', 'fa
 
 /** A refusal in plain words, for the person (or for Claude, who passes it on). */
 export type Refused = { error: string; code?: 'changed' | 'prices' };
-export const refused = (v: unknown): v is Refused => !!v && typeof v === 'object' && 'error' in v;
+export const refused = (v: unknown): v is { error: string } => !!v && typeof v === 'object' && 'error' in v;
 const CHANGED: Refused = { error: 'Someone changed this page just now. Load it again and check it.', code: 'changed' };
 
 /** What staff can do with lead pages, for the desk (HTTP) and for the Claude connector (connector.ts). */
@@ -175,7 +175,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
   /** What the county says about an address. */
   async function look(address: unknown) {
     const place = parseAddress(word(address, 200));
-    if (!place) return { error: 'Type the whole address with its ZIP, like 77 Juniper Bend, Keller 76248.' } as Refused;
+    if (!place) return { error: 'Type the whole address with its ZIP, like 77 Juniper Bend, Keller 76248.' };
     const found = d.county ? await d.county.find(place).catch((err) => { countyFailed(err); return null; }) : null;
     return {
       // The city they typed stays (their postal city is often not the county's).
@@ -189,7 +189,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
   /** The homes under a lead's name, when all we have is the name. Names repeat, so a person always picks. */
   async function lookOwner(owner: unknown, size: unknown) {
     const name = word(owner, 80);
-    if (name.length < 3) return { error: 'Type the owner’s first and last name.' } as Refused;
+    if (name.length < 3) return { error: 'Type the owner’s first and last name.' };
     const found = d.county ? await d.county.byOwner(name, num(size, 200, 20_000)).catch((err) => { countyFailed(err); return null; }) : null;
     return { place: null, countySays: !found ? 'off' as const : found.length ? 'several' as const : 'none' as const, homes: (found ?? []).map(shown) };
   }
