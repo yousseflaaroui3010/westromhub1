@@ -28,6 +28,8 @@ export interface Milestone {
   proof?: { label: string; href?: string };
   /** Folded away until "Show details" (bids: vendor and amount). */
   details?: { label: string; value: string }[];
+  /** What the fold is called ("Show details"). */
+  more?: string;
 }
 
 export interface HomeStory {
@@ -79,6 +81,7 @@ export const DEMO_STORY: HomeStory = {
         { label: 'Deep clean', value: '$340 · Spotless Crew' },
       ],
     },
+    { floor: 'ready', state: 'done', title: 'We checked the empty home', date: '2026-11-12', note: 'Also on Nov 4.' },
     { floor: 'ready', state: 'done', title: 'You approved the work', date: '2026-11-10', note: 'By phone with your property manager. Total $3,970.' },
     { floor: 'ready', state: 'done', title: 'Painting finished', date: '2026-11-13', proof: { label: '12 photos' } },
     { floor: 'ready', state: 'now', title: 'Carpet going in', date: '2026-11-15', note: 'Bedrooms 2 and 3, today.' },
@@ -229,11 +232,11 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
                     {m.details && (
                       <div className="pf-step-details">
                         <button type="button" className="pf-link-btn" aria-expanded={details} onClick={() => setDetails((v) => !v)}>
-                          {details ? 'Hide details' : 'Show details'} <ChevronDown size={14} aria-hidden="true" className={details ? 'is-up' : ''} />
+                          {details ? 'Hide' : m.more ?? 'Show details'} <ChevronDown size={14} aria-hidden="true" className={details ? 'is-up' : ''} />
                         </button>
                         {details && (
                           <dl>
-                            {m.details.map((d) => (<div key={d.label}><dt>{d.label}</dt><dd>{d.value}</dd></div>))}
+                            {m.details.map((d, i) => (<div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>))}
                           </dl>
                         )}
                       </div>

@@ -15,6 +15,7 @@ import { ResourcesArea } from './ResourcesArea';
 import { TeamArea, type AskApi } from './TeamArea';
 import { HomeFacts } from './HomeFacts';
 import type { ChoosePhotos } from './RepairPhotos';
+import { VacantDesk } from './VacantDesk';
 import { buildStations } from './stations';
 
 export function greeting() {
@@ -67,7 +68,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
   access: ReactNode;
   /** Who answers what, and sending them a question. */
   ask: AskApi;
-  /** Staff only: choosing which photos of a repair the owner sees. */
+  /** Staff only: choosing what the owner sees (a repair's photos, an empty home's comments and bids). */
   repairPhotos?: ChoosePhotos;
   /** The home drawer (defaults to the read-only one). */
   drawer?: (home: Home, close: () => void) => ReactNode;
@@ -87,7 +88,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
       {(st) => (
         <>
           {st.key === 'money' && <MoneyArea portfolio={portfolio} book={book} />}
-          {st.key === 'homes' && <HomesArea portfolio={portfolio} perms={perms} onOpen={setHome} />}
+          {st.key === 'homes' && <HomesArea portfolio={portfolio} perms={perms} onOpen={setHome} choose={repairPhotos} />}
           {st.key === 'story' && turning && (
             <>
               <div className="mx-home-view-head is-solo">
@@ -95,6 +96,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
                 <p className="mx-home-view-sub">{floorOf(turning, today) === 'moveout' ? 'Tenant moving out' : 'Between tenants'} · {floorName(floorOf(turning, today))}</p>
               </div>
               <HomeFacts home={turning} portfolio={portfolio} perms={perms} />
+              {repairPhotos && turning.desk && <VacantDesk key={`d-${turning.id}`} home={turning} choose={repairPhotos} />}
               <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined })} today={today} /></div>
             </>
           )}

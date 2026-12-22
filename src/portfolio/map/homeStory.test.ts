@@ -179,4 +179,26 @@ describe('a real home in turnover, from Rentvine facts', () => {
     const ready = s.milestones.filter((m) => m.floor === 'ready').map((m) => [m.title, m.state]);
     expect(ready).toEqual([['Paint the interior', 'done'], ['Replace carpet', 'now'], ['Photos of the home', 'done']]);
   });
+
+  it('tells showings, the price change, chosen comments, bids and visits of an empty home, with their days', () => {
+    const h = vacant({ ...empty, previous: { start: '2024-08-01', end: null, moveOut: '2026-10-31' }, listing: { advertised: '2026-11-03', available: null, active: true } });
+    h.units[0].listing = { daysOnMarket: 12, showings: 1, applications: 0, upcoming: 2, askingCents: 189_500, firstCents: 199_500, priceChanged: '2026-11-10', recent: true };
+    h.units[0].said = [{ on: '2026-11-12', text: 'Loved the yard' }, { on: '2026-11-08', text: 'Wants a garage' }];
+    h.bids = [{ work: 'Paint', vendor: 'Star', cents: 245_000, on: '2026-11-04' }, { work: 'Paint', vendor: 'Moon', cents: 260_050, on: '2026-11-05' }];
+    h.visits = ['2026-11-14', '2026-11-09', '2026-11-02'];
+    const ms = storyFor(h, today, true).milestones, one = (title: string) => ms.find((m) => m.title === title);
+    expect(one('Listed at $1,995')?.date).toBe('2026-11-03');
+    expect(one('Price changed to $1,895')?.date).toBe('2026-11-10');
+    expect(one('1 showing, no applications')?.note).toBe('In the last 30 days. 2 more showings are booked.');
+    expect(one('What visitors said')).toMatchObject({ note: '“Loved the yard”', details: [{ label: 'Nov 8', value: '“Wants a garage”' }] });
+    expect(one('2 bids received')).toMatchObject({ floor: 'ready', details: [{ value: '$2,450 · Star' }, { value: '$2,600.50 · Moon' }] });
+    expect(one('We checked the empty home')).toMatchObject({ floor: 'market', date: '2026-11-14', note: 'Also on Nov 9 and Nov 2.' });
+  });
+
+  it("does not date a new listing by Rentvine's old one, nor name a price it does not have", () => {
+    const h = vacant({ ...empty, previous: { start: '2025-01-15', end: null, moveOut: '2026-10-31' }, listing: { advertised: '2024-12-01', available: '2024-12-20', active: false } });
+    h.units[0].listing = { daysOnMarket: null, showings: 0, applications: 0, askingCents: 0, recent: true };
+    const ms = storyFor(h, today, true).milestones.filter((m) => m.floor === 'market');
+    expect(ms.map((m) => [m.title, m.date])).toEqual([['Listed', undefined], ['No showings, no applications', undefined]]);
+  });
 });

@@ -27,11 +27,24 @@ export interface Lease {
 }
 
 export interface Listing {
-  daysOnMarket: number;
+  daysOnMarket: number | null;
   showings: number;
   applications: number;
   askingCents: number;
-  feedback: string;
+  feedback?: string;
+  /** Real homes (RentEngine): the figures are of the last 30 days. */
+  recent?: boolean;
+  upcoming?: number;
+  /** The first advertised price, when it changed. */
+  firstCents?: number | null;
+  priceChanged?: string | null;
+}
+export interface Bid { work: string; vendor: string; cents: number; on: string }
+/** Staff only: what there is to choose from for an empty home's owner. */
+export interface Desk {
+  live: boolean; showings: boolean; visits: boolean;
+  comments: { unit: string; label: string | null; key: string; on: string | null; text: string; shown: boolean }[];
+  bids: (Bid & { id: string; shown: boolean })[];
 }
 
 /** Turnover dates from Rentvine (real homes): the notice, the last tenancy, the next lease, the listing. */
@@ -50,6 +63,8 @@ export interface Unit {
   rentCents: number;
   lease: Lease | null;
   listing?: Listing;
+  /** What visitors said of an empty unit, chosen by staff. */
+  said?: { on: string | null; text: string }[];
   /** The last six months, oldest first. */
   payments: ('paid' | 'late' | 'none')[];
   turn?: Turn;
@@ -82,6 +97,10 @@ export interface Home {
   marketLowCents: number | null;
   marketHighCents: number | null;
   units: Unit[];
+  /** An empty home (real): the days we checked it, newest first; the bids staff chose to show. */
+  visits?: string[];
+  bids?: Bid[];
+  desk?: Desk;
   workOrders: WorkOrder[];
   /** A turnover's files (real homes), labelled by kind: the move-out walk, photos, the deposit letter, invoices. */
   files?: { label: string; kind: string; date: string | null; href: string }[];

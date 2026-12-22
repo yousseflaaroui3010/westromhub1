@@ -83,6 +83,31 @@ CREATE TABLE IF NOT EXISTS portal_repair_photo (
   approved_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (portfolio_id, meld_id, file_id)
 );
+-- What a visitor said of an empty home, once staff chose to show it (portal/vacant.ts). Hidden again: deleted.
+CREATE TABLE IF NOT EXISTS portal_visitor_comment (
+  portfolio_id   text NOT NULL,
+  home_id        text NOT NULL,
+  unit_id        text NOT NULL,
+  key            text NOT NULL,
+  said_on        date,
+  text           text NOT NULL,
+  shown_by       bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  shown_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (portfolio_id, home_id, unit_id, key)
+);
+-- A bid for an empty home, typed in by staff. The owner sees it only when shown.
+CREATE TABLE IF NOT EXISTS portal_bid (
+  id             uuid PRIMARY KEY,
+  portfolio_id   text NOT NULL,
+  home_id        text NOT NULL,
+  work           text NOT NULL,
+  vendor         text NOT NULL,
+  cents          bigint NOT NULL CHECK (cents > 0),
+  shown          boolean NOT NULL DEFAULT false,
+  created_by     bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS portal_bid_home ON portal_bid (portfolio_id, home_id, created_at);
 -- Homes Google Street View has no picture of (asked again after 30 days). The
 -- pictures themselves are never kept: Google's terms do not allow a copy, so
 -- the ones stored until December 2026 are deleted here.

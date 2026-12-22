@@ -7,6 +7,7 @@ import { HomePicture, homeLine } from '../sections';
 import { FLOORS, StoryChapter, type FloorKey } from '../story';
 import { clock, daysFrom, fmtDate, fmtMonth, money } from '../ui';
 import { HomeFacts } from './HomeFacts';
+import { VacantDesk } from './VacantDesk';
 import { RepairPhotos, type ChoosePhotos } from './RepairPhotos';
 import { floorName, floorOf, storyFor } from './homeStory';
 
@@ -134,14 +135,16 @@ export function MiniFloors({ current }: { current: FloorKey }) {
   );
 }
 
-export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; perms: Perms; onOpen: (h: Home) => void }) {
+export function HomesArea({ portfolio, perms, onOpen, choose: desk }: { portfolio: Portfolio; perms: Perms; onOpen: (h: Home) => void; choose?: ChoosePhotos }) {
   const f = useFilters();
-  const [chosen, setChosen] = useState<Home | null>(null);
+  const [chosenId, setChosen] = useState<string | null>(null);
+  // By number: after a change the home is the fresh one.
+  const chosen = portfolio.homes.find((h) => h.id === chosenId) ?? null;
   const today = clock(portfolio);
   const homes = portfolio.homes;
   const shown = homes.filter((h) => (f.chip === 'all' || HOME_STATE(h) === f.chip) && matches(f.query, h.address, h.city, h.zip, h.county));
 
-  const choose = (h: Home) => { setChosen(h); document.querySelector('.mx-area')?.scrollTo({ top: 180, behavior: 'smooth' }); };
+  const choose = (h: Home) => { setChosen(h.id); document.querySelector('.mx-area')?.scrollTo({ top: 180, behavior: 'smooth' }); };
   if (chosen) {
     const story = storyFor(chosen, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined });
     return (
@@ -153,6 +156,7 @@ export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; 
           <button type="button" className="mx-btn is-quiet" onClick={() => onOpen(chosen)}>Home details <ArrowUpRight size={15} aria-hidden="true" /></button>
         </div>
         <HomeFacts key={`f-${chosen.id}`} home={chosen} portfolio={portfolio} perms={perms} />
+        {desk && chosen.desk && <VacantDesk key={`d-${chosen.id}`} home={chosen} choose={desk} />}
         <div className="mx-embed is-navy"><StoryChapter key={chosen.id} story={story} today={today} /></div>
       </div>
     );

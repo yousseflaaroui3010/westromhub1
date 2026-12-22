@@ -5,6 +5,7 @@
 import { permissions, tenantLabel, type Role } from './access';
 import { billLabel, lastPaid, monthFigures, totalFigures, type ExplainedMonth, type LedgerSummary } from './ledger';
 import { texasDay } from './meld';
+import { emptySince, leftOn, NO_CHOICES, turnFrom, type VacantChoices } from './vacant';
 import type { PortfolioData, PortfolioHome } from './rentvine';
 import type { ShownPhoto } from './repairPhotos';
 
@@ -103,15 +104,22 @@ export const WESTROM_CONTACT = { name: 'Westrom Group', title: 'Your property ma
 /** `added`: home id → when staff added its picture (a newer picture gets a new address, so browsers fetch it). */
 /** `street`: a street picture can be asked for any home (Street View is set up); a miss falls back to the drawing in the browser. */
 /** `ledger`: the portfolio's last 12 months from Rentvine's transactions (null until the first sweep). */
+/** `vacant`: what staff chose to show of empty homes, and whether showings and visits are on for owners. */
 /** `photos`: repair photos staff chose to show, by Property Meld request. */
 /** `explained`: the same 12 months with Propertyware's lines joined in (switchover.ts); the ledger's own when left out. */
-export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street: false | { none: Set<string> } = false, ledger: LedgerSummary | null = null, explained: ExplainedMonth[] = ledger?.explained ?? [], photos: Map<string, ShownPhoto[]> = new Map()) {
+export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added: Map<string, number> = new Map(), street: false | { none: Set<string> } = false, ledger: LedgerSummary | null = null, explained: ExplainedMonth[] = ledger?.explained ?? [], photos: Map<string, ShownPhoto[]> = new Map(), vacant: VacantChoices = NO_CHOICES) {
   const perms = permissions(role);
   const photo = (homeId: string) => `/api/portal/portfolios/${encodeURIComponent(data.id)}/photo/${encodeURIComponent(homeId)}`;
 
   const homes = !perms.has('homes:view') ? [] : data.homes.map((h) => {
     const first = h.units[0];
     const h32 = hash(h.id);
+    const staff = perms.has('portfolio:any'), since = perms.has('tenancy:view') ? emptySince(h) : undefined;
+    const seeing = since !== undefined && (vacant.live || staff);
+    const leaving = h.units.some((u) => u.turn?.notice || u.turn?.expectedMoveOut);
+    const from = turnFrom(h), bids = (vacant.bids.get(h.id) ?? []).filter((b) => b.on >= from), shownWords = vacant.comments.get(h.id) ?? [];
+    // Of this turnover only: a visitor who came before the tenant left saw another home.
+    const ours = (u: (typeof h.units)[number], x: { on: string | null }) => { const out = leftOn(u); return !x.on || !out || x.on >= out; };
     return {
       id: h.id, address: h.address, city: h.city, zip: h.zip, county: h.county,
       style: styleOf(h), palette: h32 % 5, ...(!added.has(h.id) && !h.photoUrl && h.photoFile?.kind !== 'listing' && street && !street.none.has(h.id) ? { photoFrom: 'Google Street View' } : {}),
@@ -133,11 +141,27 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
           rentCents: u.rentCents ?? 0,
           lease: l ? { tenants: l.tenants.map((t) => tenantLabel(t, perms)), start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? 0 } : null,
           payments: [],
+          listing: seeing && !l && u.showings && perms.has('showings:view') ? {
+            daysOnMarket: u.showings.days ?? (u.showings.since ? Math.max(0, -daysUntil(u.showings.since, now)) : null), showings: u.showings.done, upcoming: u.showings.upcoming, applications: u.showings.applications,
+            askingCents: u.showings.priceCents ?? 0, firstCents: u.showings.firstPriceCents, priceChanged: u.showings.priceChanged, recent: true,
+          } : undefined,
+          said: seeing && !l && perms.has('showings:view') ? shownWords.filter((x) => x.unit === u.id && ours(u, x)).map(({ on, text }) => ({ on, text })) : undefined,
           // Turnover dates only (no names), for the home's floors.
           turn: u.turn ? { ...u.turn, previous: u.turn.previous ? { start: u.turn.previous.start, end: u.turn.previous.end, moveOut: u.turn.previous.moveOut, closed: u.turn.previous.closed } : null } : undefined,
         };
       }),
       workOrders: [],
+      visits: seeing && perms.has('feed:view') ? h.walks?.filter((d) => since === null || d >= since!) : undefined,
+      bids: (since !== undefined || leaving) && perms.has('money:view') && bids.some((b) => b.shown) ? bids.filter((b) => b.shown).map(({ work, vendor, cents, on }) => ({ work, vendor, cents, on })) : undefined,
+      // Staff's side: what there is to choose from.
+      desk: staff && (since !== undefined || leaving) ? {
+        live: vacant.live, showings: h.units.some((u) => !u.lease && u.showings), visits: h.walks !== undefined, bids,
+        comments: h.units.flatMap((u) => {
+          if (u.lease) return [];
+          const shown = shownWords.filter((x) => x.unit === u.id), all = [...(u.showings?.comments ?? []), ...shown.filter((x) => !u.showings?.comments.some((y) => y.key === x.key))];
+          return all.filter((x) => ours(u, x)).map((x) => ({ key: x.key, on: x.on, text: x.text, unit: u.id, label: h.units.length > 1 ? u.label || null : null, shown: shown.some((y) => y.key === x.key) }));
+        }),
+      } : undefined,
       // The turnover's files (documents:view), labelled by kind.
       files: !perms.has('documents:view') ? undefined : (h.turnFiles ?? []).flatMap((f) => {
         const t = turnFileLabel(f.name);
