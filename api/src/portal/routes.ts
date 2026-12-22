@@ -29,8 +29,9 @@ import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile,
 
 /** Rentvine object type of a bill (its attached invoices are listed under it). */
 const BILL_TYPE = '5';
-import { turnFileLabel, viewFor } from './view';
+import { billFileLabel, portfolioFileKind, turnFileLabel, viewFor } from './view';
 import { propertywareMonths } from '../propertyware/months';
+import { joinMonths } from './switchover';
 
 export interface PortalDeps {
   sql: Sql;
@@ -58,6 +59,8 @@ const CODE_MINUTES = 10;
 const CODE_TRIES = 5;
 const LISTS_FRESH_MS = 6 * 3600_000;
 const SNAPSHOT_FRESH_MS = 24 * 3600_000;
+/** A read that has said 'building' this long, and is not running here, died with its process (a deploy or a crash). */
+const BUILD_STUCK_MS = 5 * 60_000;
 const MAX_IMAGE = 15 * 1024 * 1024;
 const MAX_UPLOAD = 8 * 1024 * 1024;
 
@@ -211,19 +214,24 @@ export function portalRoutes(deps: PortalDeps) {
         if (!api) return;
         const since = new Date(now() - 366 * 86_400_000).toISOString().slice(0, 10);
         const byPortfolio = new Map<string, Tx[]>();
+        const seen = new Set<string>(); // a new transaction shifts the pages: the same row can come twice
         let count = 0;
         for (let page = 1; ; page++) {
           if (page > 2000) throw new Error('more than 200,000 transactions in a year; stopped to be safe');
           const batch = await serial(() => ledgerPage(api, since, page));
           for (const r of batch) {
             const t = parseTx(r);
-            if (!t) continue;
+            if (!t || (t.id && seen.has(t.id))) continue;
+            if (t.id) seen.add(t.id);
             const { portfolioId, ...tx } = t;
             byPortfolio.set(portfolioId, [...(byPortfolio.get(portfolioId) ?? []), tx]);
           }
           count += batch.length;
           if (batch.length < LEDGER_PAGE) break;
         }
+        // A much shorter answer than last time is a fault, not a year without money: keep what we have.
+        const before = Number((await sql<{ n: string | null }[]>`SELECT data->>'transactions' AS n FROM portal_cache WHERE name = 'ledger'`)[0]?.n ?? 0);
+        if (count < before / 2) throw new Error(`only ${count} transactions came back (${before} last time); the saved ones are kept`);
         await sql.begin(async (tx) => {
           await tx`DELETE FROM portal_ledger`;
           for (const [id, rows] of byPortfolio) {
@@ -340,8 +348,8 @@ export function portalRoutes(deps: PortalDeps) {
   const idOk = (id: string) => /^\d{1,12}$/.test(id);
 
   async function snapshot(id: string) {
-    return (await sql<{ state: string; data: PortfolioData | null; error: string | null; fetched_at: Date | null }[]>`
-      SELECT state, data, error, fetched_at FROM portal_snapshot WHERE portfolio_id = ${id}`)[0] ?? null;
+    return (await sql<{ state: string; data: PortfolioData | null; error: string | null; started_at: Date | null; fetched_at: Date | null }[]>`
+      SELECT state, data, error, started_at, fetched_at FROM portal_snapshot WHERE portfolio_id = ${id}`)[0] ?? null;
   }
 
   async function gate(c: Context, need: Permission) {
@@ -369,11 +377,13 @@ export function portalRoutes(deps: PortalDeps) {
     const preview = role === 'staff' && (as === 'owner' || as === 'accountant') ? as : null;
     const shown: Role = preview ?? role;
     const snap = await snapshot(id);
+    const stuck = snap?.state === 'building' && !building.has(id) && (!snap.started_at || now() - snap.started_at.getTime() > BUILD_STUCK_MS);
+    const reading = snap?.state === 'building' && !stuck;
     if (!snap?.data) {
-      if (!snap || snap.state !== 'building') rebuild(id);
+      if (!reading) rebuild(id);
       return c.json({ state: snap?.state === 'error' ? 'error' : 'building', error: snap?.state === 'error' ? snap.error : null, role: shown, permissions: PERMS_OF(shown), preview });
     }
-    if (snap.state !== 'building' && snap.fetched_at && (now() - snap.fetched_at.getTime() > SNAPSHOT_FRESH_MS || snap.data?.v !== SNAPSHOT_VERSION)) rebuild(id);
+    if (stuck || (!reading && snap.fetched_at && (now() - snap.fetched_at.getTime() > SNAPSHOT_FRESH_MS || snap.data.v !== SNAPSHOT_VERSION))) rebuild(id);
     await audit(c, preview ? `preview_${preview}` : 'view', user.id, id);
     const ledgerMeta = (await sql<{ fetched_at: Date }[]>`SELECT fetched_at FROM portal_cache WHERE name = 'ledger'`)[0];
     if (!ledgerMeta || now() - ledgerMeta.fetched_at.getTime() > LISTS_FRESH_MS) refreshLedger();
@@ -382,12 +392,25 @@ export function portalRoutes(deps: PortalDeps) {
     const added = new Map((await sql<{ home_id: string; at: number }[]>`
       SELECT home_id, extract(epoch FROM uploaded_at)::bigint AS at FROM portal_photo WHERE portfolio_id = ${id}`).map((r) => [r.home_id, Number(r.at)]));
     // Months before the move to Rentvine come from Westrom's copy of Propertyware (money roles only).
-    const older = ledger && PERMS_OF(shown).includes('money:view')
-      ? (await propertywareMonths(sql, snap.data.homes, ledger.explained.map((m) => m.month)).catch((e: unknown) => { console.error('[portal] propertyware months:', e instanceof Error ? e.message : e); return { months: [] }; })).months
-      : [];
+    let explained = ledger?.explained;
+    if (ledger && PERMS_OF(shown).includes('money:view')) {
+      const pw = (h: { address: string; city: string; zip: string; importKey?: string | null }, multi: boolean) => ({ address: h.address, city: h.city, zip: h.zip, importKey: h.importKey, multi });
+      try {
+        const all = (await sql<{ data: Lists }[]>`SELECT data FROM portal_cache WHERE name = 'lists'`)[0]?.data;
+        const unitsOf = new Map<string, number>();
+        for (const u of all?.units ?? []) unitsOf.set(u.propertyId, (unitsOf.get(u.propertyId) ?? 0) + 1);
+        const others = (all?.properties ?? []).filter((p) => p.portfolioId !== id).map((p) => pw(p, (unitsOf.get(p.id) ?? 0) > 1));
+        const older = await propertywareMonths(sql, snap.data.homes.map((h) => pw(h, h.units.length > 1)), ledger.explained.map((m) => m.month), others);
+        explained = joinMonths(ledger.explained, older.months);
+      } catch (e) {
+        console.error('[portal] propertyware months:', e instanceof Error ? e.message.slice(0, 200) : 'error');
+        explained = joinMonths(ledger.explained, [], true);
+      }
+    }
+    const street = deps.streetView ? { none: new Set((await sql<{ home_id: string }[]>`SELECT home_id FROM portal_streetview WHERE portfolio_id = ${id}`).map((r) => r.home_id)) } : false as const;
     return c.json({
       state: snap.state === 'building' ? 'refreshing' : 'ready', role: shown, permissions: PERMS_OF(shown), fetchedAt: snap.fetched_at, preview,
-      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, !!deps.streetView, ledger, older),
+      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, street, ledger, explained),
     });
   });
 
@@ -410,7 +433,7 @@ export function portalRoutes(deps: PortalDeps) {
     // home), then a picture from the Files tab (which can be a repair photo).
     if (!url && home.photoFile?.kind !== 'listing' && deps.streetView) {
       const street = await streetPicture(c, g.id, home);
-      if (street) return c.body(new Uint8Array(street.bytes), 200, { 'Content-Type': street.type, 'Cache-Control': 'private, max-age=86400' });
+      if (street) return c.body(new Uint8Array(street.bytes), 200, { 'Content-Type': street.type, 'Cache-Control': 'private, no-store' });
     }
     const file = home.photoFile;
     if (!url && file && /^\d{1,12}$/.test(file.id)) {
@@ -447,19 +470,17 @@ export function portalRoutes(deps: PortalDeps) {
     }
   });
 
-  // The street picture of a home, from portal_streetview or Google once (a miss is remembered for 30 days).
+  // The street picture of a home, straight from Google each time: its terms do not
+  // let us keep a copy. Only "Google has none" is remembered (for 30 days).
   async function streetPicture(c: Context, portfolioId: string, home: PortfolioData['homes'][number]): Promise<{ bytes: Uint8Array; type: string } | null> {
-    const kept = (await sql<{ bytes: Buffer | null; type: string | null; fresh: boolean }[]>`
-      SELECT bytes, type, checked_at > now() - interval '30 days' AS fresh FROM portal_streetview WHERE portfolio_id = ${portfolioId} AND home_id = ${home.id}`)[0];
-    if (kept?.bytes && kept.type) return { bytes: new Uint8Array(kept.bytes), type: kept.type };
-    if (kept && kept.fresh) return null;
+    const none = await sql`SELECT 1 FROM portal_streetview WHERE portfolio_id = ${portfolioId} AND home_id = ${home.id} AND checked_at > now() - interval '30 days'`;
+    if (none.length) return null;
     const address = [home.address, home.city, [home.state || 'TX', home.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     try {
       const got = await deps.streetView!(address);
       if (got === 'off') return null;
-      await sql`INSERT INTO portal_streetview (portfolio_id, home_id, bytes, type, checked_at)
-                VALUES (${portfolioId}, ${home.id}, ${got ? Buffer.from(got.bytes) : null}, ${got?.type ?? null}, now())
-                ON CONFLICT (portfolio_id, home_id) DO UPDATE SET bytes = EXCLUDED.bytes, type = EXCLUDED.type, checked_at = now()`;
+      if (!got) await sql`INSERT INTO portal_streetview (portfolio_id, home_id, checked_at) VALUES (${portfolioId}, ${home.id}, now())
+                          ON CONFLICT (portfolio_id, home_id) DO UPDATE SET checked_at = now()`;
       return got;
     } catch (err) {
       logFailure(c, 'portal_streetview', err);
@@ -494,7 +515,7 @@ export function portalRoutes(deps: PortalDeps) {
     const data = (await snapshot(g.id))?.data;
     const wanted = c.req.param('file');
     // The portfolio's files, or a turnover file an owner may see (screening and ID files never are).
-    const file = data?.files.find((f) => f.id === wanted)
+    const file = data?.files.find((f) => f.id === wanted && portfolioFileKind(f.name))
       ?? data?.homes.flatMap((h) => h.turnFiles ?? []).find((f) => f.id === wanted && turnFileLabel(f.name));
     if (!file || !/^\d{1,12}$/.test(file.id)) return apiError(c, 404, 'not_found', 'Not found.');
     const api = await deps.rentvine();
@@ -535,11 +556,10 @@ export function portalRoutes(deps: PortalDeps) {
     const hit = billFiles.get(bill);
     if (hit && now() - hit.at < 10 * 60_000) return hit.files;
     const answer = await serial(() => recordFiles(api, bill, BILL_TYPE));
-    const files = fileList(answer).map((r) => parseFile(r, bill, BILL_TYPE)).filter((f): f is NonNullable<ReturnType<typeof parseFile>> => !!f && /^\d{1,12}$/.test(f.id) && !!turnFileLabel(f.name));
+    const files = fileList(answer).map((r) => parseFile(r, bill, BILL_TYPE)).filter((f): f is NonNullable<ReturnType<typeof parseFile>> => !!f && /^\d{1,12}$/.test(f.id) && !!billFileLabel(f.name));
     billFiles.set(bill, { at: now(), files });
     return files;
   }
-  const billLabelOf = (name: string) => { const t = turnFileLabel(name)!; return t.kind === 'photo' ? t : { label: 'Invoice', kind: 'invoice' }; };
 
   app.get('/portfolios/:id/bills/:bill', async (c) => {
     const g = await billGate(c); if ('fail' in g) return g.fail;
@@ -547,7 +567,7 @@ export function portalRoutes(deps: PortalDeps) {
       const files = await filesOfBill(g.api, g.bill);
       return c.json({
         pdf: `/api/portal/portfolios/${g.id}/bills/${g.bill}/pdf`,
-        files: files.map((f) => ({ ...billLabelOf(f.name), date: f.created, href: `/api/portal/portfolios/${g.id}/bills/${g.bill}/files/${f.id}` })),
+        files: files.map((f) => ({ ...billFileLabel(f.name)!, date: f.created, href: `/api/portal/portfolios/${g.id}/bills/${g.bill}/files/${f.id}` })),
       });
     } catch (err) {
       logFailure(c, 'portal_bill', err);
@@ -576,7 +596,7 @@ export function portalRoutes(deps: PortalDeps) {
       const { bytes, type } = await serial(() => g.api.download(`files/${file.id}/download`));
       if (bytes.byteLength > 60 * 1024 * 1024) return apiError(c, 502, 'file_failed', 'The file is too large.');
       const ext = file.name.match(/\.[a-z0-9]{2,5}$/i)?.[0] ?? '';
-      const shown = `${billLabelOf(file.name).label}${file.created ? ` ${file.created}` : ''}${ext}`.replace(/[^\w .()-]/g, '_');
+      const shown = `${billFileLabel(file.name)!.label}${file.created ? ` ${file.created}` : ''}${ext}`.replace(/[^\w .()-]/g, '_');
       await audit(c, 'download', g.user.id, g.id, shown);
       return c.body(bytes, 200, {
         'Content-Type': /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream',
@@ -629,7 +649,8 @@ export function portalRoutes(deps: PortalDeps) {
     const hit = await limited(c, 'member-add', g.user.id, 30, 3600_000); if (hit) return hit;
     const b = await json(c);
     const email = normEmail(b?.email);
-    const role: MemberRole | null = b?.role === 'accountant' || b?.role === 'owner' || (b?.role === 'prospect' && g.role === 'staff') ? b.role as MemberRole : null;
+    // A lead is never added to a real portfolio: a lead gets a page of their own.
+    const role: MemberRole | null = b?.role === 'accountant' || b?.role === 'owner' ? b.role : null;
     if (!email || !role) return apiError(c, 400, 'invalid', 'Enter an email and choose the access.');
     if (isStaff(email)) return apiError(c, 400, 'invalid', 'Westrom Group staff already see every portfolio.');
     const name = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()).slice(0, 80);

@@ -209,7 +209,8 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 .mx-month-menu button.is-on { background: var(--ink); color: var(--paper); }
 .mx-month-menu small { font-size: 11.5px; font-weight: 500; opacity: 0.6; }
 .mx-month-menu .is-handover::before { content: ''; position: absolute; left: -3px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--mx-rv); }
-.mx-src { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 5px; border-radius: 5px; }
+.mx-srcs { position: absolute; top: 8px; right: 8px; display: flex; gap: 3px; }
+.mx-src { font-style: normal; font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 5px; border-radius: 5px; }
 .mx-src.is-propertyware { background: var(--mx-pw-bg); color: var(--mx-pw); }
 .mx-src.is-rentvine { background: var(--mx-rv-bg); color: var(--mx-rv); }
 .mx-source { display: inline-flex; align-items: center; padding: 6px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; background: rgba(22, 23, 26, 0.06); color: var(--ink-2); }
@@ -239,6 +240,8 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 .pf-root .is-fee, .mx-scrim .is-fee { background: var(--mx-fee); }
 .pf-root .is-repair { background: var(--mx-repair); }
 .pf-root .is-payout { background: var(--mx-paid); }
+.pf-root .is-deposit { background: #6a4c7a; }
+.mx-seal.is-open { background: var(--mx-card) !important; color: var(--ink-2) !important; box-shadow: inset 0 0 0 1px var(--rule); }
 .mx-seal.is-partial { background: var(--mx-pw-bg) !important; color: var(--mx-pw) !important; font-weight: 650; max-width: 36em; line-height: 1.4; }
 .pf-root .is-pending { background: repeating-linear-gradient(-45deg, rgba(138, 90, 18, 0.28) 0 6px, rgba(138, 90, 18, 0.1) 6px 12px); }
 .is-kept { background: repeating-linear-gradient(-45deg, rgba(22, 23, 26, 0.08) 0 6px, transparent 6px 12px); }
@@ -252,7 +255,8 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 .mx-flow-legend.is-static { margin-left: 0; }
 
 .mx-handover { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; width: 100%; margin-top: 28px; padding: 16px 18px; border-radius: 18px; border: 1.5px dashed rgba(31, 94, 63, 0.35) !important; background: #f0f6f1 !important; text-align: left; transition: background 0.2s; }
-.mx-handover:hover { background: #e6f0e8 !important; }
+.mx-handover.is-note { grid-template-columns: auto minmax(0, 1fr); font-size: 15px; line-height: 1.45; }
+.mx-handover:not(.is-note):hover { background: #e6f0e8 !important; }
 .mx-handover-systems { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); }
 .mx-handover-systems i { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 8px; border-radius: 6px; }
 .mx-handover-systems .is-propertyware { background: var(--mx-pw-bg); color: var(--mx-pw); }
@@ -271,12 +275,16 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 .mx-kind.is-fee { background: var(--mx-fee); }
 .mx-kind.is-repair { background: var(--mx-repair); }
 .mx-kind.is-payout { background: var(--mx-paid); }
+.mx-kind.is-added { background: #3f8fa8; }
+.mx-kind.is-deposit { background: #6a4c7a; }
+.mx-kind.is-carried { background: transparent; box-shadow: inset 0 0 0 2px var(--mx-fee); }
 .mx-line-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mx-line-main b { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-line-main small { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-line-date { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .mx-line-amt { font-size: 15.5px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
 .mx-line-amt.is-in { color: var(--mx-paid); }
+.mx-line-amt.is-quiet { color: var(--ink-3); }
 .mx-line-proof { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; font-size: 13px; font-weight: 650; color: var(--ink-3); transition: color 0.15s; }
 .mx-line:hover .mx-line-proof { color: var(--ink); }
 .mx-money-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--rule); }
@@ -297,6 +305,7 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 .mx-year-systems { display: grid; gap: 8px; margin: 10px 0 18px; }
 .mx-year-systems span { padding-top: 6px; border-top: 2px solid; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 .mx-year-systems .is-propertyware { color: var(--mx-pw); border-color: var(--mx-pw); }
+.mx-year-systems .is-both { color: var(--ink-3); border-color: var(--ink-3); }
 .mx-year-systems .is-rentvine { color: var(--mx-rv); border-color: var(--mx-rv); }
 
 /* ---------------- Sheets ---------------- */
@@ -400,7 +409,7 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
   .mx-line-proof { font-size: 0; }
   .mx-flow-row { grid-template-columns: 1fr; gap: 6px; }
   .mx-flow-legend { margin-left: 0; }
-  .mx-handover { grid-template-columns: 1fr; gap: 10px; }
+  .mx-handover, .mx-handover.is-note { grid-template-columns: 1fr; gap: 10px; }
   .mx-month-nav { flex-wrap: wrap; }
   .mx-month-nav .mx-source { margin-left: 0; }
   .mx-month-menu { left: -48px; width: min(300px, calc(100vw - 32px)); }
@@ -520,3 +529,5 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
   .mx-res-year { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .mx-res-grid, .mx-res-checks, .mx-res-more .mx-res-links { grid-template-columns: minmax(0, 1fr); }
 }
+
+.mx-month-nav .mx-source + .mx-source { margin-left: 0; }

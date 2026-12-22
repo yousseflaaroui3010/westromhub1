@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ElementType, type ReactNode } from 'react';
 
+/** The demo's fixed day. Real pages use the real clock: always take the day from `clock(portfolio)`. */
 export const TODAY = new Date('2026-11-15T12:00:00');
+export const clock = (p: { real?: boolean }) => (p.real ? new Date() : TODAY);
 
 export const money = (cents: number, opts: { cents?: boolean } = {}) =>
   (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: opts.cents ? 2 : 0 });
@@ -18,16 +20,14 @@ export const fmtDate = (iso: string, o: Intl.DateTimeFormatOptions = { month: 's
 export const fmtMonth = (ym: string, long = false) =>
   parse(ym).toLocaleDateString('en-US', { month: long ? 'long' : 'short', year: long ? 'numeric' : undefined });
 
-export const daysFromToday = (iso: string) => Math.round((parse(iso).getTime() - TODAY.getTime()) / 86_400_000);
+/** Whole calendar days from `today` to a date (negative: past). */
+export const daysFrom = (iso: string, today: Date) => {
+  const noon = new Date(today);
+  noon.setHours(12, 0, 0, 0);
+  return Math.round((parse(iso).getTime() - noon.getTime()) / 86_400_000);
+};
 
 export const leaseEndShort = (iso: string) => parse(iso).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }).toUpperCase().replace(' ', ' ’');
-
-/** Share of the lease already lived, 0..1. */
-export const leaseProgress = (start: string, end: string) => {
-  const a = parse(start).getTime();
-  const b = parse(end).getTime();
-  return Math.min(1, Math.max(0, (TODAY.getTime() - a) / (b - a)));
-};
 
 export const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

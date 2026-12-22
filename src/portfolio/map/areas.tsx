@@ -5,7 +5,7 @@ type Perms = ReadonlySet<Permission>;
 import type { Home, Portfolio } from '../data';
 import { HomePicture, homeLine } from '../sections';
 import { FLOORS, StoryChapter, type FloorKey } from '../story';
-import { TODAY, daysFromToday, fmtDate, fmtMonth, money } from '../ui';
+import { clock, daysFrom, fmtDate, fmtMonth, money } from '../ui';
 import { floorName, floorOf, storyFor } from './homeStory';
 
 /* ---------------- The filter bar every area shares ---------------- */
@@ -66,7 +66,8 @@ export function Empty({ children, onReset }: { children: ReactNode; onReset?: ()
 
 export interface Item { id: string; date: string; title: string; body?: string; kind: string; home?: string | null; right?: ReactNode; tone?: 'open' | 'done' | 'new'; href?: string }
 
-export function MonthList({ items, upcoming = false }: { items: Item[]; upcoming?: boolean }) {
+/** `upcoming`: today's date, to count down to each item. */
+export function MonthList({ items, upcoming }: { items: Item[]; upcoming?: Date }) {
   const groups = useMemo(() => {
     const m = new Map<string, Item[]>();
     for (const it of items) { const k = it.date.slice(0, 7); m.set(k, [...(m.get(k) ?? []), it]); }
@@ -81,7 +82,7 @@ export function MonthList({ items, upcoming = false }: { items: Item[]; upcoming
             {rows.map((it) => {
               const inner = (
                 <>
-                  <span className="mx-row-date">{fmtDate(it.date, { month: 'short', day: 'numeric' })}{upcoming && <small>{countdown(it.date)}</small>}</span>
+                  <span className="mx-row-date">{fmtDate(it.date, { month: 'short', day: 'numeric' })}{upcoming && <small>{countdown(it.date, upcoming)}</small>}</span>
                   <span className="mx-row-main">
                     <b>{it.tone === 'new' && <i className="mx-dot" aria-label="New" />}{it.title}</b>
                     {it.body && <span>{it.body}</span>}
@@ -99,8 +100,8 @@ export function MonthList({ items, upcoming = false }: { items: Item[]; upcoming
   );
 }
 
-const countdown = (iso: string) => {
-  const d = daysFromToday(iso);
+const countdown = (iso: string, today: Date) => {
+  const d = daysFrom(iso, today);
   return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d < 0 ? `${-d} days ago` : d < 60 ? `In ${d} days` : `In ${Math.round(d / 30)} months`;
 };
 
@@ -134,7 +135,7 @@ export function MiniFloors({ current }: { current: FloorKey }) {
 export function HomesArea({ portfolio, perms, onOpen }: { portfolio: Portfolio; perms: Perms; onOpen: (h: Home) => void }) {
   const f = useFilters();
   const [chosen, setChosen] = useState<Home | null>(null);
-  const today = portfolio.real ? new Date() : TODAY;
+  const today = clock(portfolio);
   const homes = portfolio.homes;
   const shown = homes.filter((h) => (f.chip === 'all' || HOME_STATE(h) === f.chip) && matches(f.query, h.address, h.city, h.zip, h.county));
 
@@ -263,7 +264,7 @@ export function AheadArea({ portfolio }: { portfolio: Portfolio }) {
         chips={[{ key: 'all', label: 'All', count: rows.length }, ...kinds.map((k) => ({ key: k, label: DATE_KIND[k] ?? k, count: count(rows, (r) => r.kind === k) }))]}
         chip={f.chip} onChip={f.setChip} query={f.query} onQuery={f.setQuery} placeholder="Search dates"
       />
-      {shown.length ? <MonthList items={shown} upcoming /> : <Empty onReset={f.reset}>Nothing matches.</Empty>}
+      {shown.length ? <MonthList items={shown} upcoming={clock(portfolio)} /> : <Empty onReset={f.reset}>Nothing matches.</Empty>}
     </>
   );
 }

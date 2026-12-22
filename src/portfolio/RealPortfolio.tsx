@@ -420,7 +420,7 @@ function RealAccess({ portfolio, role, perms }: { portfolio: Portfolio; role: Ro
   const [tick, setTick] = useState(0);
   useEffect(() => { void call<People>(`/portfolios/${portfolio.id}/members`).then((r) => r.ok && setData(r.data)); }, [portfolio.id, tick]);
   const manage = perms.has('members:manage');
-  const roles: Role[] = role === 'staff' ? ['accountant', 'owner', 'prospect'] : ['accountant', 'owner'];
+  const roles: Role[] = ['accountant', 'owner'];
   const remove = async (email: string) => { await call(`/portfolios/${portfolio.id}/members/remove`, { email }); setTick((t) => t + 1); };
   return (
     <section id="access" data-tone="paper" className="pf-chapter">

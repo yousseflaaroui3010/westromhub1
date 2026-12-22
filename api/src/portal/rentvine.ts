@@ -18,8 +18,8 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 6;
-export const LISTS_VERSION = 2;
+export const SNAPSHOT_VERSION = 7;
+export const LISTS_VERSION = 3;
 
 /** A record's files as a list, whatever wrapper Rentvine answered with. */
 export function fileList(answer: unknown): Obj[] {
@@ -73,6 +73,8 @@ export interface OwnerRow { contactId: string; name: string; email: string | nul
 export interface PropertyRow {
   id: string; portfolioId: string; address: string; city: string; state: string; zip: string; county: string;
   yearBuilt: number | null; since: string | null;
+  /** The home's number in Propertyware, which it was imported from (null: added in Rentvine). */
+  importKey?: string | null;
 }
 export interface UnitRow { id: string; propertyId: string; label: string; beds: number | null; baths: number | null; sqft: number | null; rentCents: number | null; depositCents: number | null }
 /** `primary`: Rentvine's primary lease status (1 pending, 2 active, 3 closed). The dates drive the home's floors. */
@@ -86,7 +88,7 @@ export interface Lists {
   portfolios: PortfolioRow[]; owners: OwnerRow[]; properties: PropertyRow[]; units: UnitRow[]; leases: LeaseRow[];
   /** Missing in lists saved before 2026-11-16: those are read again. */
   listings?: ListingRow[];
-  /** Shape version of these lists: 2 adds pending and closed leases and the turnover dates. */
+  /** Shape version of these lists: 2 adds pending and closed leases and the turnover dates; 3 the homes' Propertyware numbers. */
   v?: number;
 }
 
@@ -132,6 +134,7 @@ export function parseProperty(row: Obj): PropertyRow | null {
     address: [text(p.address), text(p.address2)].filter(Boolean).join(' ') || text(p.name) || `Home ${id}`,
     city: text(p.city), state: text(p.stateID ?? p.state) || 'TX', zip: text(p.postalCode ?? p.zip).slice(0, 5), county: text(p.county),
     yearBuilt: year && year > 1800 && year < 2100 ? year : null, since: day(p.dateContractBegins),
+    importKey: text(p.importSourceKey) || null,
   };
 }
 
@@ -222,6 +225,7 @@ export interface PortfolioUnit {
 }
 export interface PortfolioHome {
   id: string; address: string; city: string; state: string; zip: string; county: string; yearBuilt: number | null;
+  importKey?: string | null;
   units: PortfolioUnit[]; photoUrl: string | null;
   /** When the listing has no primary picture: a picture from the listing's photos or the home's Files tab. */
   photoFile?: { kind: 'listing' | 'file'; id: string } | null; marketLowCents: number | null; marketHighCents: number | null;
@@ -335,7 +339,7 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
     }
     let homeMelds: Meld[] | undefined;
     if (melds) {
-      try { homeMelds = (await melds(p.address, p.city)) ?? undefined; }
+      try { homeMelds = (await melds({ address: p.address, city: p.city, zip: p.zip }, units.length > 1)) ?? undefined; }
       catch (err) { notes.push(`PropertyMeld could not be read for ${p.address} (${err instanceof Error ? err.message.slice(0, 80) : 'error'}).`); }
     }
     // A home in turnover: the files on the lease that ended (or is ending) and on the unit, since a little before the notice.
@@ -363,7 +367,7 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
       }
     }
     if (turnFiles) turnFiles = [...new Map(turnFiles.map((f) => [f.id, f])).values()].sort((a, b) => (b.created ?? '').localeCompare(a.created ?? '')).slice(0, 30);
-    homes.push({ id: p.id, address: p.address, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, units, photoUrl, photoFile, marketLowCents, marketHighCents, melds: homeMelds, turnFiles });
+    homes.push({ id: p.id, address: p.address, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, importKey: p.importKey ?? null, units, photoUrl, photoFile, marketLowCents, marketHighCents, melds: homeMelds, turnFiles });
   }
 
   let statements: PortfolioData['statements'] = [];

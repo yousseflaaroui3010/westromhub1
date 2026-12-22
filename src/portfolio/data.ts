@@ -66,6 +66,8 @@ export interface Home {
   palette: number;
   /** Listing photo (Rentvine listing image or the home's Files). Drawn elevation when missing. */
   photo?: string;
+  /** Named on the picture when its maker requires it (Google Street View). */
+  photoFrom?: string;
   beds: number | null;
   baths: number | null;
   sqft: number | null;
@@ -92,7 +94,7 @@ export interface KeyDate { date: string; title: string; detail: string; href?: s
 /** One line of a month's money, with where it came from (the statement explainer). */
 export interface Entry {
   date: string;
-  kind: 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'deposit';
+  kind: 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'deposit' | 'carried';
   sign: 1 | -1;
   amountCents: number;
   home: string | null;

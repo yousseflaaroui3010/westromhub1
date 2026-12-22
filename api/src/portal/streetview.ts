@@ -2,7 +2,7 @@
 // Rentvine: Google's Street View Static API (licensed, server side; the key
 // never reaches the browser). The free metadata call says first whether Google
 // has a picture at that address, so no image is billed for a miss. Pictures are
-// kept in portal_streetview, so each home is fetched from Google once.
+// never stored (Google's terms); portal_streetview remembers only the misses.
 
 import { imageType } from './image';
 

@@ -66,14 +66,17 @@ function bbox(shapes: Shape[]) {
 export interface HouseFacts { beds: number | null; baths: number | null; sqft: number | null; yearBuilt: number | null; rent?: string; leaseEnd?: string }
 
 /** Daylight elevation, drawn like an architect's presentation sketch. */
-export function HouseArt({ style, palette, photo }: { style: HouseStyle; palette: number; photo?: string }) {
+export function HouseArt({ style, palette, photo, from }: { style: HouseStyle; palette: number; photo?: string; /** Who made the photo, when it must be named. */ from?: string }) {
   const id = useId().replace(/:/g, '');
   const [broken, setBroken] = useState(false);
   if (photo && !broken) {
     return (
-      <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Listing photo of the home">
-        <image href={photo} width="400" height="300" preserveAspectRatio="xMidYMid slice" onError={() => setBroken(true)} />
-      </svg>
+      <>
+        <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Photo of the home">
+          <image href={photo} width="400" height="300" preserveAspectRatio="xMidYMid slice" onError={() => setBroken(true)} />
+        </svg>
+        {from && <span className="pf-photo-from">{from}</span>}
+      </>
     );
   }
   const c = PALETTES[palette % PALETTES.length];

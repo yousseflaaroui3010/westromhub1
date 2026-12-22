@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS lead (
   reply           jsonb
 );
 CREATE INDEX IF NOT EXISTS lead_due ON lead (next_attempt_at) WHERE status = 'pending';
+-- 'held': over the daily cap. Saved, not sent; a person releases it (leads/store.ts).
+ALTER TABLE lead DROP CONSTRAINT IF EXISTS lead_status_check;
+ALTER TABLE lead ADD CONSTRAINT lead_status_check CHECK (status IN ('pending', 'delivered', 'dead', 'held'));
 CREATE INDEX IF NOT EXISTS lead_received ON lead (received_at DESC);
 ALTER TABLE lead ADD COLUMN IF NOT EXISTS estimate jsonb;
 CREATE UNLOGGED TABLE IF NOT EXISTS rate_counter (
