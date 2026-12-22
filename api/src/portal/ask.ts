@@ -55,6 +55,8 @@ export async function teamOf(sql: Sql): Promise<TeamMember[]> {
 /** What n8n needs to write the email. */
 export interface QuestionMail {
   id: string;
+  /** The key the email service knows this try by, once it refused the id (RefusedError). */
+  key?: string;
   to: { name: string; email: string };
   cc: string | null;
   topic: string;
@@ -73,8 +75,13 @@ export interface QuestionMail {
 export type QuestionSender = (mail: QuestionMail) => Promise<void>;
 
 /** About a day of tries, at most 20 minutes apart (see the top of this file). */
-export const MAX_QUESTION_TRIES = 75;
-export const RETRY_CAP_MS = 20 * 60_000;
+export const MAX_QUESTION_TRIES = 150;
+export const RETRY_CAP_MS = 10 * 60_000;
+/** The email service said no for good: nothing was sent, so the next try is a new email to it, not a repeat. */
+export class RefusedError extends Error {}
+
+/** What was typed, without the two things the database cannot keep: NUL, and half of an emoji. */
+export const asTyped = (v: unknown): string => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/\0|\p{Surrogate}/gu, '').trim() : '');
 /** How long the person who asked waits for "sent"; the sending goes on without them. */
 const ANSWER_MS = 10_000;
 /** The same words again within this time are the same question (a second press, a lost connection). */
@@ -102,7 +109,7 @@ export async function askNow(sql: Sql, q: NewQuestion, send: QuestionSender, ans
     await tx`SELECT pg_advisory_xact_lock(hashtext(${q.portfolioId}))`;
     const [same] = await tx<{ status: 'sent' | 'pending' }[]>`
       SELECT status FROM portal_question WHERE portfolio_id = ${q.portfolioId} AND status IN ('pending', 'sent')
-        AND created_at > now() - ${SAME_MINUTES} * interval '1 minute' AND mail - 'id' = ${tx.json(mail as never)}::jsonb - 'id' LIMIT 1`;
+        AND created_at > now() - ${SAME_MINUTES} * interval '1 minute' AND mail - 'id' - 'key' = ${tx.json(mail as never)}::jsonb - 'id' LIMIT 1`;
     if (same) return same.status;
     await tx`INSERT INTO portal_question (id, portfolio_id, user_id, topic, mail, test, next_attempt_at)
              VALUES (${id}, ${q.portfolioId}, ${q.userId}, ${q.topic}, ${tx.json(mail as never)}, ${mail.test}, now() + ${LEASE_MS} * interval '1 millisecond')`;
@@ -124,8 +131,9 @@ async function attempt(sql: Sql, row: { id: string; mail: QuestionMail; attempts
     const attempts = row.attempts + 1;
     const dead = attempts >= MAX_QUESTION_TRIES;
     const why = err instanceof Error ? err.message.slice(0, 200) : 'error';
+    const mail = err instanceof RefusedError ? { ...row.mail, key: randomUUID() } : row.mail;
     // Only while it still waits: a person may have closed it meanwhile.
-    await sql`UPDATE portal_question SET attempts = ${attempts}, last_error = ${why}, status = ${dead ? 'dead' : 'pending'},
+    await sql`UPDATE portal_question SET mail = ${sql.json(mail as never)}, attempts = ${attempts}, last_error = ${why}, status = ${dead ? 'dead' : 'pending'},
               next_attempt_at = now() + ${Math.min(backoffMs(attempts), RETRY_CAP_MS)} * interval '1 millisecond' WHERE id = ${row.id} AND status = 'pending'`;
     console[dead ? 'error' : 'warn'](`[ask] question ${row.id.slice(0, 8)} not sent (try ${attempts}): ${why}${dead ? '; kept in portal_question, needs a person' : ''}`);
     return 'pending';

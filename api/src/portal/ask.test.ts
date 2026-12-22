@@ -5,7 +5,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, type Sql } from '../db';
 import { leadHealth, LEASE_MS } from '../leads/store';
-import { askNow, closeQuestion, DEFAULT_TEAM, MAX_QUESTION_TRIES, RETRY_CAP_MS, sendDueQuestions, stateOf, stuckQuestions, teamOf, type NewQuestion, type QuestionMail } from './ask';
+import { askNow, closeQuestion, DEFAULT_TEAM, MAX_QUESTION_TRIES, RETRY_CAP_MS, sendDueQuestions, stateOf, stuckQuestions, teamOf, type NewQuestion, type QuestionMail, asTyped, RefusedError } from './ask';
 import { n8nQuestionSender, SEND_WAIT_MS } from './send';
 
 const MAIL: QuestionMail = {
@@ -60,7 +60,11 @@ describe('the email n8n builds (WF-6)', () => {
     expect(sent({ statusCode: 201, body: { messageId: '<1@x>' } })).toBe(true);
     expect(sent({ statusCode: 400, body: { code: 'duplicate_parameter', message: 'x' } })).toBe(true);
     expect(sent({ statusCode: 400, body: '{"code":"duplicate_parameter"}' })).toBe(true);
-    for (const bad of [{ statusCode: 400, body: { code: 'invalid_parameter' } }, { statusCode: 401, body: { code: 'unauthorized' } }, { statusCode: 502, body: '<html>' }, {}]) expect(() => sent(bad)).toThrow(/Brevo answered/);
+    // A clear no: nothing went, and the API is told so. No clear answer (or "too often"): the run fails and the same key is tried again.
+    for (const no of [{ statusCode: 400, body: { code: 'invalid_parameter' } }, { statusCode: 401, body: { code: 'unauthorized' } }, { statusCode: 402, body: { code: 'not_enough_credits' } }]) expect(sent(no)).toBe(false);
+    for (const bad of [{ statusCode: 502, body: '<html>' }, {}, { statusCode: 400, body: { code: 'duplicate_request' } }]) expect(() => sent(bad)).toThrow(/Brevo answered/);
+    // After a no, the new key is the one Brevo gets.
+    expect(run({ ...MAIL, key: '11111111-1111-4111-8111-111111111111' }).message.headers).toEqual({ idempotencyKey: '11111111-1111-4111-8111-111111111111' });
     // "ok" is said only after that check.
     expect(wf.connections['Send question (Brevo)'].main[0][0].node).toBe('Sent, now or before?');
     expect(wf.connections['Sent, now or before?'].main[0][0].node).toBe('Respond sent');
@@ -70,8 +74,8 @@ describe('the email n8n builds (WF-6)', () => {
     expect(node('Send question (Brevo)').parameters.options!.timeout!).toBeLessThan(wf.settings.executionTimeout * 1000);
     expect(wf.settings.executionTimeout * 1000).toBeLessThan(SEND_WAIT_MS);
     expect(SEND_WAIT_MS * 2).toBeLessThan(LEASE_MS);
-    // Brevo remembers a key for 30 minutes: every next try must fall inside them.
-    expect(RETRY_CAP_MS + LEASE_MS + SEND_WAIT_MS).toBeLessThan(30 * 60_000);
+    // Brevo remembers a key for 30 minutes (its guide) or 15 (an older note): every next try must fall inside them.
+    expect(RETRY_CAP_MS + LEASE_MS + SEND_WAIT_MS).toBeLessThan(15 * 60_000);
   });
 
   it('never leaves Westrom, whatever the call says, and refuses a wrong key', () => {
@@ -190,6 +194,49 @@ describe.skipIf(!url)('questions are never lost', () => {
     expect(await waiting()).toBe(1);
     await due();
     expect(await sendDueQuestions(sql, async () => {})).toBe(2);
+  });
+
+  it('uses a new key after a clear no, and the same key after silence', async () => {
+    const keys: (string | undefined)[] = [];
+    const how = [new RefusedError('no credit'), new Error('timeout'), null];
+    const send = async (m: QuestionMail) => { keys.push(m.key ?? m.id); const e = how.shift(); if (e) throw e; };
+    const once = q();
+    await askNow(sql, once, send);
+    expect(await askNow(sql, once, send)).toBe('pending'); // still the same question
+    for (let i = 0; i < 2; i++) { await due(); await sendDueQuestions(sql, send); }
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
+  });
+
+  it('keeps what was typed when it holds something the database cannot', async () => {
+    expect(asTyped(' a\0b \ud83d \u{1F600}\r\nc ')).toBe('ab  \u{1F600}\nc');
+    expect(await askNow(sql, q({ mail: { ...MAIL, text: asTyped('Fixed? \0\ud83d') } }), async () => {})).toBe('sent');
+  });
+
+  it('holds when many come at once, over many connections', async () => {
+    const many = postgres(url as string, { max: 8, onnotice: () => {}, connection: { search_path: 'ask_test' } });
+    try {
+      // A double press: one question, one email.
+      const once = q(); let sends = 0;
+      const slow = async () => { sends++; await new Promise((r) => setTimeout(r, 60)); };
+      await Promise.all(Array.from({ length: 6 }, () => askNow(many, once, slow)));
+      expect(sends).toBe(1);
+      // Two copies of the worker: each question is taken once.
+      for (let i = 0; i < 4; i++) await askNow(sql, q(), down);
+      await due();
+      const took: string[] = [];
+      const take = async (m: QuestionMail) => { took.push(m.id); await new Promise((r) => setTimeout(r, 40)); };
+      await Promise.all(Array.from({ length: 6 }, () => sendDueQuestions(many, take)));
+      expect(took).toHaveLength(4);
+      expect(new Set(took).size).toBe(4);
+    } finally { await many.end({ timeout: 5 }); }
+  });
+
+  it('a failed try never revives a question a person closed meanwhile', async () => {
+    const it = q();
+    await askNow(sql, it, async () => { await sql`UPDATE portal_question SET status = 'closed' WHERE mail->>'text' = ${it.mail.text}`; throw new Error('late'); });
+    expect((await sql`SELECT status FROM portal_question WHERE mail->>'text' = ${it.mail.text}`)[0].status).toBe('closed');
   });
 
   it('never waits so long that the email service has forgotten the last try', async () => {

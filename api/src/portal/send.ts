@@ -3,7 +3,7 @@
 // the lead pipeline's other emails. Same base URL and gateway secret as the
 // lead form (N8N_LEAD_WEBHOOK_BASE, app_secret n8n_gateway_secret).
 
-import type { QuestionMail, QuestionSender } from './ask';
+import { RefusedError, type QuestionMail, type QuestionSender } from './ask';
 
 type Secret = string | (() => Promise<string | undefined>) | undefined;
 
@@ -36,7 +36,8 @@ export function n8nQuestionSender(baseUrl: string, secret: Secret, fetchImpl: ty
       signal: AbortSignal.timeout(SEND_WAIT_MS),
     });
     // n8n says ok only after the email service took it; a 200 with anything else is not a delivery.
-    const reply = await res.json().catch(() => null) as { ok?: unknown } | null;
+    const reply = await res.json().catch(() => null) as { ok?: unknown; refused?: unknown; why?: unknown } | null;
+    if (reply?.refused === true) throw new RefusedError(`the email service refused it: ${String(reply.why ?? '').slice(0, 100)}`);
     if (!res.ok || reply?.ok !== true) throw new Error(`n8n answered HTTP ${res.status}${res.ok ? ' without ok' : ''}`);
   };
 }

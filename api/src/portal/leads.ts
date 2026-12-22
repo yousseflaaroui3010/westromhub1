@@ -18,7 +18,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import type { Sql } from '../db';
 import { apiError, logFailure } from '../http/errors';
-import { askNow, isTopic, teamOf, type QuestionSender } from './ask';
+import { askNow, asTyped, isTopic, teamOf, type QuestionSender } from './ask';
 import type { County, CountyRecord, FoundHome } from './county';
 import { normEmail } from './crypto';
 import { photoOf } from './photos';
@@ -104,7 +104,7 @@ const num = (v: unknown, lo: number, hi: number): number | null => { const n = t
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** "june@example.com" → "j•••@example.com": enough for its owner to know it, not for someone else to use it. */
 const masked = (email: string | null) => email && `${email[0]}•••${email.slice(email.lastIndexOf('@'))}`;
-const word = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const word = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).replace(/\p{Surrogate}/gu, '') : '');
 
 function speed(v: unknown): Speed | null {
   const o = (v ?? {}) as Record<string, unknown>;
@@ -291,7 +291,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     const done = await sql<{ status: LeadRow['status']; version: number }[]>`
       UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now(), version = version + 1,
         submission_ids = submission_ids || ${from.filter((id) => !lead.submission_ids.includes(id))}::uuid[]
-      WHERE id = ${lead.id} AND version = ${lead.version} RETURNING status, version`;
+      WHERE id = ${lead.id} AND version = ${lead.version} AND status = ${lead.status} RETURNING status, version`;
     return done.length ? { status: done[0].status, version: done[0].version } : CHANGED;
   }
 
@@ -423,6 +423,8 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     const g = await byToken(c); if ('fail' in g) return g.fail;
     const h = g.lead.homes[Number(c.req.param('n'))];
     if (!h || !d.streetView) return apiError(c, 404, 'not_found', 'No photo.');
+    // Google bills each picture, and the link is public: a page has its own share, and all pages one together. Over it, the drawing shows.
+    if (await d.limited(c, 'lead-photo', g.lead.id, 60, 24 * 3600_000) || await d.limited(c, 'lead-photo-all', 'all', 1500, 24 * 3600_000)) return apiError(c, 404, 'not_found', 'No photo.');
     try {
       const got = await d.streetView(`${h.address}, ${h.city}, TX ${h.zip}`);
       if (!got || got === 'off') return apiError(c, 404, 'not_found', 'No photo.');
@@ -450,7 +452,7 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
   app.post('/lead/:token/ask', async (c) => {
     const g = await byToken(c); if ('fail' in g) return g.fail;
     const b = await d.json(c);
-    const text = typeof b?.text === 'string' ? b.text.replace(/\r\n?/g, '\n').trim() : '';
+    const text = asTyped(b?.text);
     if (!isTopic(b?.topic) || text.length < 2 || text.length > 2000) return apiError(c, 400, 'invalid', 'Write your question first.');
     const me = g.staff ? c.get('user') as User | null : null;
     // An email they type is for this question only. The link may have been passed on, so it is never kept as the lead's.

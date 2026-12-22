@@ -61,9 +61,14 @@ describe('reading the county file', () => {
 });
 
 describe('finding a home by its address', () => {
+  it('reads the last home of a file that ends without a line break', async () => {
+    expect(await open(kept(TEXT.trimEnd())).find({ address: '777 Juniper Bend' })).toMatchObject([{ account: '5' }]);
+  });
+
   it('gives the home in the city asked for, and says it matches', async () => {
     const [one, ...rest] = await open(kept()).find(JUNIPER);
-    expect(rest).toEqual([]);
+    // The same street line in another city is shown too, never as the match: a person chooses.
+    expect(rest.map((r) => [r.account, r.cityMatches])).toEqual([['2', false]]);
     expect(one).toEqual({
       account: '1', address: '77 JUNIPER BEND', city: 'Keller', owner: 'SAMPLE JUNE', ownerAddress: '9 ELSEWHERE ST', ownerCity: 'DENVER, CO',
       valueCents: 35_620_000, sqft: 1985, yearBuilt: 2004, pool: true, deed: '2009-05-01', homestead: false, taxYear: '2026', cityMatches: true,
@@ -103,7 +108,7 @@ describe('finding a home by its address', () => {
       { Account_Num: '3', Owner_Name: 'SAMPLE KIT', Situs_Address: '8 PLUM CT', City: ARLINGTON },
     )));
     const ask = async (city: string) => (await county.find({ address: '8 Plum Ct', city })).map((r) => [r.account, r.cityMatches]);
-    expect(await ask('Fort Worth')).toEqual([['2', true], ['1', null]]);
+    expect(await ask('Fort Worth')).toEqual([['2', true], ['1', null], ['3', false]]);
     expect(await ask('Dallas')).toEqual([['1', null], ['2', false], ['3', false]]);
   });
 });
@@ -153,7 +158,7 @@ describe('keeping the file', () => {
   it('answers from the file it has while a new one is fetched, once at a time', async () => {
     const fetchImpl = hangs();
     const county = open(kept(TEXT, 30), fetchImpl);
-    expect(accounts(await county.find(JUNIPER))).toEqual(['1']);
+    expect(accounts(await county.find(JUNIPER))).toEqual(['1', '2']);
     expect(accounts(await county.find({ address: '12 Oak Ln' }))).toEqual(['3']);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
@@ -194,7 +199,7 @@ describe('keeping the file', () => {
     const county = open(emptyDir(), () => new Promise<Response>((r) => { arrive = r; }), { waitMs: 30 });
     await expect(county.find(JUNIPER)).rejects.toThrow(CountyError);
     arrive(new Response(new Uint8Array(zip(TEXT))));
-    await vi.waitFor(async () => expect(accounts(await county.find(JUNIPER))).toEqual(['1']));
+    await vi.waitFor(async () => expect(accounts(await county.find(JUNIPER))).toEqual(['1', '2']));
   });
 
   const half = zip(TEXT.repeat(200)).subarray(0, 400);
@@ -226,7 +231,7 @@ describe('keeping the file', () => {
     writeFileSync(join(dir, ZIP), half);
     const county = open(dir, sends(zip(TEXT)));
     await expect(county.find(JUNIPER)).rejects.toThrow();
-    expect(accounts(await county.find(JUNIPER))).toEqual(['1']);
+    expect(accounts(await county.find(JUNIPER))).toEqual(['1', '2']);
   });
 
   it('clears what a dead process left behind, not what another one is writing', async () => {

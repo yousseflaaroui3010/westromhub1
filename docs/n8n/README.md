@@ -45,9 +45,13 @@ while Brevo had 15 to answer. Now:
   key: in the JSON body, `"headers": { "idempotencyKey": "<uuid>" }` (not an HTTP
   header). Brevo sends one email per key for 30 minutes and answers a repeat
   with 400 `duplicate_parameter`, which the node "Sent, now or before?" counts as
-  sent. Source: https://developers.brevo.com/docs/heterogenous-versions-batch-emails
+  sent. When Brevo refuses for good (no credit, a bad address) nothing was sent,
+  and the next try gets a new key: a used-up key never passes for a delivery. Source: https://developers.brevo.com/docs/heterogenous-versions-batch-emails
   (its example is this same `POST /v3/smtp/email`).
-- **Every next try is inside those 30 minutes** (at most 20 minutes apart).
+- **The next try comes at most 10 minutes later**, inside the key's life (30
+  minutes in Brevo's guide, 15 in an older changelog). The one gap left: Brevo
+  takes the email, its answer is lost, and n8n is then down for longer than the
+  key lives. That question can arrive twice; it is never lost.
 - **Nobody tries while another still is.** Brevo has 15 s, the whole workflow
   30 s (`executionTimeout`), the API waits 45 s, and a question is leased to one
   sender for 120 s. A test reads these numbers from the JSON and the code.

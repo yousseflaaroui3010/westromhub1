@@ -28,7 +28,7 @@ import type { StreetView } from './streetview';
 import type { County } from './county';
 import { connector } from './connector';
 import { mountLeads } from './leads';
-import { askNow, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
+import { askNow, asTyped, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
 import { photoOf } from './photos';
 import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
@@ -667,7 +667,7 @@ export function portalRoutes(deps: PortalDeps) {
     const role = idOk(id) ? await roleOn(user, id) : null;
     if (!role) return apiError(c, 403, 'not_yours', 'This portfolio is not on your account.');
     const b = await json(c);
-    const text = typeof b?.text === 'string' ? b.text.replace(/\r\n?/g, '\n').trim() : '';
+    const text = asTyped(b?.text);
     if (!isTopic(b?.topic)) return apiError(c, 400, 'invalid', 'Choose who to ask.');
     if (text.length < 2 || text.length > 2000) return apiError(c, 400, 'invalid', text.length > 2000 ? 'Please keep it under 2,000 letters.' : 'Write your question first.');
     if (!deps.sendQuestion) return apiError(c, 503, 'unavailable', 'Questions cannot be sent from here right now. Please call us.');

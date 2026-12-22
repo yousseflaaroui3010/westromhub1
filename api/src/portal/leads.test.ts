@@ -22,8 +22,9 @@ let countyHold: () => Promise<unknown> = async () => {};
 const says = async <T>(v: T): Promise<T> => { await countyHold(); if (countyDown) throw new Error('no file'); return v; };
 const county: County = {
   find: ({ address, city }) => {
-    const at = COUNTY.filter((r) => r.address === address.toUpperCase()), inCity = at.filter((r) => city && r.city === city);
-    return says((inCity.length ? inCity : at).map((r) => ({ ...r, cityMatches: city ? r.city === city : null })));
+    // Like the real one: every home with that street line, the city asked for first.
+    const at = COUNTY.filter((r) => r.address === address.toUpperCase()).map((r) => ({ ...r, cityMatches: city ? r.city === city : null }));
+    return says(at.sort((a, b) => Number(b.cityMatches) - Number(a.cityMatches)));
   },
   byOwner: (name) => says(COUNTY.filter((r) => name.toUpperCase().split(' ').every((w) => r.owner.split(' ').includes(w))).map((r) => ({ ...r, cityMatches: null }))),
   others: (owner, account) => { const o = COUNTY.filter((r) => r.owner === owner && r.account !== account); return says({ count: o.length, addresses: o.map((r) => `${r.address}, ${r.city}`) }); },
@@ -115,8 +116,10 @@ describe('making a page', () => {
     });
 
     it('looks the address up and suggests prices to start from', async () => {
+      expect(await json(post('/leads/look', { address: '12 Oak Ln, Fort Worth 76179' }, STAFF))).toMatchObject({ countySays: 'found', homes: [{ account: '3', cityMatches: true }] });
+      // The same street line in another city too: a person says which.
       const look = await (await post('/leads/look', { address: '77 Juniper Bend, Keller 76248' }, STAFF)).json();
-      expect(look).toMatchObject({ countySays: 'found', place: { city: 'Keller', zip: '76248' }, homes: [{ account: '1', address: '77 Juniper Bend', owner: 'Sample June', sqft: 1985, cityMatches: true }] });
+      expect(look).toMatchObject({ countySays: 'several', place: { city: 'Keller', zip: '76248' }, homes: [{ account: '1', address: '77 Juniper Bend', owner: 'Sample June', sqft: 1985, cityMatches: true }, { account: '2', city: 'Arlington', cityMatches: false }] });
       expect(await (await post('/leads/look', { address: '77 Juniper Bend 76248' }, STAFF)).json()).toMatchObject({ countySays: 'several' });
       // One home, but in another city than they said (or they said none): it may be the wrong house, so a person picks.
       expect(await json(post('/leads/look', { address: '12 Oak Ln, Haslet 76052' }, STAFF))).toMatchObject({ countySays: 'several', place: { city: 'Haslet' }, homes: [{ account: '3', city: 'Fort Worth', cityMatches: false }] });
@@ -304,6 +307,9 @@ describe('making a page', () => {
       countyDown = true;
       await change(p.id, { home: { ...HOME, beds: 4, account: '1' } });
       expect((await onDesk(p.id)).homes).toMatchObject([{ beds: 4, valueCents: 35_620_000, sheet: { owner: 'Sample June' } }]);
+      // Another house at the same street line: never the first one's facts under its name.
+      await change(p.id, { home: { ...HOME, account: '2' } });
+      expect((await onDesk(p.id)).homes).toMatchObject([{ valueCents: null, sheet: null }]);
       await change(p.id, { home: HOME }); // "not that house": its facts go
       countyDown = false;
       expect((await onDesk(p.id)).homes).toMatchObject([{ valueCents: null, sheet: null }]);

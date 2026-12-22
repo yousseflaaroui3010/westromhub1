@@ -62,7 +62,9 @@ export async function* countyHomes(chunks: AsyncIterable<Buffer>, want?: (line: 
   let rest = '';
   let col: Record<string, number> | null = null;
   const int = (v: string | undefined) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : null; };
-  for await (const chunk of chunks) {
+  // The file may end without a line break: the last home counts too.
+  const ended = async function* () { yield* chunks; yield Buffer.from('\n'); };
+  for await (const chunk of ended()) {
     const lines = (rest + chunk.toString('latin1')).split('\n');
     rest = lines.pop() ?? '';
     for (const line of lines) {
@@ -254,8 +256,9 @@ export function tarrantCounty(opts: { url?: string; dir?: string; fetchImpl?: ty
       const all = (await at(place.address)).map((r) => ({ ...r, cityMatches: cityMatches(r, asked) }));
       // What the page needs next, read while the person looks at the answer.
       if (all.length <= 3) for (const r of all) void others(r.owner, r.account);
-      const here = all.filter((r) => r.cityMatches);
-      return (here.length ? [...here, ...all.filter((r) => r.cityMatches === null)] : all).slice(0, MOST);
+      // The same street line elsewhere may be the one: a postal city is not always the county's. The likely ones first; a person chooses.
+      const rank = (r: FoundHome) => (r.cityMatches ? 0 : r.cityMatches === null ? 1 : 2);
+      return [...all].sort((a, b) => rank(a) - rank(b)).slice(0, MOST);
     },
     async byOwner(lead, sqft) {
       const words = nameWords(lead);
