@@ -320,7 +320,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     const today = new Date(d.now());
     const leads = rows.map((r) => ({
       id: r.id, token: r.token, name: r.name, email: r.email, version: r.version, status: r.status !== 'closed' && over(r) ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
-      homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, sqft: h.sqft, yearBuilt: h.yearBuilt, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
+      homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, baths: h.baths, sqft: h.sqft, yearBuilt: h.yearBuilt, pool: h.pool, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
       opened: events.filter((e) => e.lead_id === r.id).map((e) => ({ t: e.at.getTime(), kind: e.kind, key: e.key, label: e.label })),
     }));
     return { leads, more: (rows[0]?.total ?? 0) - rows.length };

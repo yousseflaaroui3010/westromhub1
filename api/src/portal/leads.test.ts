@@ -366,7 +366,7 @@ describe('making a page', () => {
       const p = await make();
       await change(p.id, { home: OAK });
       expect((await change(p.id, { home: { ...HOME, zip: '76052', beds: 5 }, replace: 0 })).status).toBe(200);
-      expect((await onDesk(p.id)).homes).toMatchObject([{ zip: '76052', beds: 5 }, { address: '12 Oak Ln' }]);
+      expect((await onDesk(p.id)).homes).toMatchObject([{ zip: '76052', beds: 5, baths: 2, pool: null }, { address: '12 Oak Ln' }]);
       expect((await change(p.id, { home: OAK, replace: 0 })).status).toBe(400); // it is there already
       expect((await change(p.id, { home: HOME, replace: 7 })).status).toBe(400);
     });
