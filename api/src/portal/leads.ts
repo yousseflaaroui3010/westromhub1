@@ -6,6 +6,10 @@
 // token, it stops after 120 days or when staff close it, and what the page says
 // about the owner beyond their home (name on the deed, mailing address, other
 // homes) stays on the staff side: `sheet` never leaves with the public answer.
+// Neither do the streets of our other clients' homes: only what they rent for.
+//
+// A page opens only when a person sends the prices of every home on it, for the
+// version they looked at: nobody confirms a home someone added meanwhile.
 //
 // What the lead opens is written down, so the call starts from what they looked
 // at. The page tells them so.
@@ -15,8 +19,9 @@ import type { Context, Hono } from 'hono';
 import type { Sql } from '../db';
 import { apiError, logFailure } from '../http/errors';
 import { askNow, isTopic, teamOf, type QuestionSender } from './ask';
-import type { County, CountyRecord } from './county';
+import type { County, CountyRecord, FoundHome } from './county';
 import { normEmail } from './crypto';
+import { photoOf } from './photos';
 import type { Estimator, Lists } from './rentvine';
 import type { StreetView } from './streetview';
 
@@ -33,7 +38,7 @@ export interface LeadHomeRow {
   beds: number | null; baths: number | null; sqft: number | null; yearBuilt: number | null; pool: boolean | null;
   valueCents: number | null; ownedSince: number | null; fast: Speed; wait: Speed; nearby: NearRent[]; sheet: Sheet | null;
 }
-export interface LeadRow { id: string; token: string; name: string; email: string | null; homes: LeadHomeRow[]; status: 'draft' | 'open' | 'closed'; created_at: Date; expires_at: Date }
+export interface LeadRow { id: string; token: string; name: string; email: string | null; homes: LeadHomeRow[]; status: 'draft' | 'open' | 'closed'; created_at: Date; expires_at: Date; version: number; submission_id: string | null }
 export interface LeadEvent { at: Date; kind: string; key: string; label: string }
 
 const OPEN_DAYS = 120;
@@ -96,6 +101,9 @@ export function questionsFor(h: LeadHomeRow, today: Date): string[] {
 }
 
 const num = (v: unknown, lo: number, hi: number): number | null => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** "june@example.com" → "j•••@example.com": enough for its owner to know it, not for someone else to use it. */
+const masked = (email: string | null) => email && `${email[0]}•••${email.slice(email.lastIndexOf('@'))}`;
 const word = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 function speed(v: unknown): Speed | null {
@@ -122,13 +130,13 @@ export function readHome(v: unknown): { home: Omit<LeadHomeRow, 'nearby' | 'shee
   };
 }
 
-/** What the lead's own browser gets. */
+/** What the lead's own browser gets. Pages made earlier hold streets too, so what leaves is picked here, field by field. */
 export function publicLead(l: LeadRow) {
   return {
-    name: l.name, first: l.name.split(' ')[0], status: l.status, hasEmail: !!l.email,
+    name: l.name, first: l.name.split(' ')[0], status: l.status, emailHint: masked(l.email),
     homes: l.homes.map((h) => ({
       address: h.address, city: h.city, zip: h.zip, county: h.county, beds: h.beds, baths: h.baths, sqft: h.sqft, yearBuilt: h.yearBuilt, pool: h.pool,
-      valueCents: h.valueCents, ownedSince: h.ownedSince, fast: h.fast, wait: h.wait, nearby: h.nearby,
+      valueCents: h.valueCents, ownedSince: h.ownedSince, fast: h.fast, wait: h.wait, nearby: h.nearby.map((n) => ({ rentCents: n.rentCents, sqft: n.sqft, beds: n.beds })),
     })),
   };
 }
@@ -150,29 +158,40 @@ export interface LeadDeps {
 const EVENT_KINDS = new Set(['page', 'paper', 'price', 'question', 'person', 'fact']);
 
 /** A refusal in plain words, for the person (or for Claude, who passes it on). */
-export type Refused = { error: string };
+export type Refused = { error: string; code?: 'changed' | 'prices' };
 export const refused = (v: unknown): v is Refused => !!v && typeof v === 'object' && 'error' in v;
+const CHANGED: Refused = { error: 'Someone changed this page just now. Load it again and check it.', code: 'changed' };
 
 /** What staff can do with lead pages, for the desk (HTTP) and for the Claude connector (connector.ts). */
 export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'>) {
   const { sql } = d;
   const lists = async () => (await sql<{ data: Lists }[]>`SELECT data FROM portal_cache WHERE name = 'lists'`)[0]?.data ?? null;
-  const row = async (id: unknown) => (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id) ? (await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE id = ${id}`)[0] ?? null : null);
+  const row = async (id: unknown) => (typeof id === 'string' && UUID.test(id) ? (await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE id = ${id}`)[0] ?? null : null);
+
+  const over = (l: LeadRow) => l.expires_at.getTime() < d.now();
+  const countyFailed = (err: unknown) => console.error(`[leads] county read failed: ${err instanceof Error ? err.message.slice(0, 160) : 'error'}`);
+  const shown = (r: FoundHome) => ({ account: r.account, address: titled(r.address), city: r.city, owner: titled(r.owner), sqft: r.sqft, yearBuilt: r.yearBuilt, pool: r.pool, cityMatches: r.cityMatches });
 
   /** What the county says about an address. */
   async function look(address: unknown) {
     const place = parseAddress(word(address, 200));
-    if (!place) return { error: 'Type the whole address with its ZIP, like 77 Juniper Bend, Keller 76248.' };
-    let found: CountyRecord[] | null = null;
-    if (d.county) {
-      try { found = await d.county.find(place); }
-      catch (err) { console.error(`[leads] county read failed: ${err instanceof Error ? err.message.slice(0, 160) : 'error'}`); }
-    }
+    if (!place) return { error: 'Type the whole address with its ZIP, like 77 Juniper Bend, Keller 76248.' } as Refused;
+    const found = d.county ? await d.county.find(place).catch((err) => { countyFailed(err); return null; }) : null;
     return {
+      // The city they typed stays (their postal city is often not the county's).
       place: { ...place, city: place.city || (found?.length === 1 ? found[0].city ?? '' : '') },
-      countySays: !found ? 'off' as const : found.length === 1 ? 'found' as const : found.length ? 'several' as const : 'none' as const,
-      homes: (found ?? []).map((r) => ({ account: r.account, address: titled(r.address), city: r.city, owner: titled(r.owner), sqft: r.sqft, yearBuilt: r.yearBuilt, pool: r.pool })),
+      // The same street line exists in several cities: unless the city agrees too, a person says which home it is.
+      countySays: !found ? 'off' as const : found.length === 1 && found[0].cityMatches === true ? 'found' as const : found.length ? 'several' as const : 'none' as const,
+      homes: (found ?? []).map(shown),
     };
+  }
+
+  /** The homes under a lead's name, when all we have is the name. Names repeat, so a person always picks. */
+  async function lookOwner(owner: unknown, size: unknown) {
+    const name = word(owner, 80);
+    if (name.length < 3) return { error: 'Type the owner’s first and last name.' } as Refused;
+    const found = d.county ? await d.county.byOwner(name, num(size, 200, 20_000)).catch((err) => { countyFailed(err); return null; }) : null;
+    return { place: null, countySays: !found ? 'off' as const : found.length ? 'several' as const : 'none' as const, homes: (found ?? []).map(shown) };
   }
 
   /** Prices to start from: the site's own estimator for this size, and the homes nearby it can be checked against. */
@@ -186,7 +205,9 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     };
   }
 
-  async function build(v: unknown): Promise<LeadHomeRow | Refused> {
+  const sameHome = (a: { address: string; zip: string }, b: { address: string; zip: string }) => a.address.toLowerCase() === b.address.toLowerCase() && a.zip === b.zip;
+
+  async function build(v: unknown, before: LeadHomeRow[] = []): Promise<LeadHomeRow | Refused> {
     const r = readHome(v);
     if (typeof r === 'string') return { error: r };
     const h = r.home;
@@ -196,12 +217,15 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
       try {
         rec = (await d.county.find({ address: h.address, city: null })).find((x) => x.account === r.account) ?? null;
         if (rec) others = await d.county.others(rec.owner, rec.account);
-      } catch (err) { console.error(`[leads] county read failed: ${err instanceof Error ? err.message.slice(0, 160) : 'error'}`); }
+      } catch (err) { countyFailed(err); }
     }
+    // The county did not answer while someone corrected this home: what it said before still holds.
+    const kept = rec ? undefined : before.find((x) => sameHome(x, h) && r.account !== null && x.sheet?.account === r.account);
+    const sqft = h.sqft ?? rec?.sqft ?? kept?.sqft ?? null;
     return {
-      ...h, sqft: h.sqft ?? rec?.sqft ?? null, yearBuilt: h.yearBuilt ?? rec?.yearBuilt ?? null, pool: h.pool ?? rec?.pool ?? null,
-      county: rec ? 'Tarrant' : null, valueCents: rec?.valueCents ?? null, ownedSince: rec?.deed ? Number(rec.deed.slice(0, 4)) : null,
-      nearby: rentsNear(await lists(), h), sheet: sheetOf(rec, others),
+      ...h, sqft, yearBuilt: h.yearBuilt ?? rec?.yearBuilt ?? kept?.yearBuilt ?? null, pool: h.pool ?? rec?.pool ?? kept?.pool ?? null,
+      county: rec ? 'Tarrant' : kept?.county ?? null, valueCents: rec?.valueCents ?? kept?.valueCents ?? null, ownedSince: rec?.deed ? Number(rec.deed.slice(0, 4)) : kept?.ownedSince ?? null,
+      nearby: rentsNear(await lists(), { ...h, sqft }), sheet: sheetOf(rec, others) ?? kept?.sheet ?? null,
     };
   }
 
@@ -210,53 +234,89 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     const name = word(b?.name, 80), email = word(b?.email, 254) ? normEmail(b?.email) : null;
     if (name.length < 2) return { error: 'Type the lead’s name.' };
     if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
+    const from = b?.submissionId ?? null;
+    if (from !== null && !(typeof from === 'string' && UUID.test(from) && (await sql`SELECT 1 FROM lead WHERE submission_id = ${from}`).length)) return { error: 'That website lead is not in our records.' };
     const home = await build(b?.home);
     if (refused(home)) return home;
     const id = randomUUID(), token = randomBytes(16).toString('base64url');
-    await sql`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at)
-              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)})`;
+    await sql`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at, submission_id)
+              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)}, ${from})`;
     return { id, token, status };
   }
 
-  /** Add a home (or correct the one already there), change prices, open, close, or set the email. */
-  async function change(lead: LeadRow, b: Record<string, unknown> | null) {
+  /**
+   * Add a home (or correct the one already there), change prices, open, close, or set the email.
+   * Written only over the version it was read at: of two changes at once, the second is refused, not lost.
+   */
+  async function change(lead: LeadRow, b: Record<string, unknown> | null): Promise<Refused | { status: LeadRow['status']; version: number }> {
+    if (b?.version !== undefined && b.version !== lead.version) return CHANGED;
+    if (b?.status !== undefined && b.status !== 'open' && b.status !== 'closed') return { error: 'A page can be opened or closed.' };
+    const status = b?.status ?? lead.status;
+    const opening = b?.status === 'open' && (lead.status !== 'open' || over(lead));
     let homes = lead.homes;
     if (b?.home !== undefined) {
-      const home = await build(b.home);
+      const home = await build(b.home, homes);
       if (refused(home)) return home;
-      const same = (h: LeadHomeRow) => h.address.toLowerCase() === home.address.toLowerCase() && h.zip === home.zip;
-      homes = homes.some(same) ? homes.map((h) => (same(h) ? home : h)) : [...homes, home];
+      homes = homes.some((h) => sameHome(h, home)) ? homes.map((h) => (sameHome(h, home) ? home : h)) : [...homes, home];
       if (homes.length > 6) return { error: 'Six homes is the most one page holds.' };
     }
+    const priced = new Set<number>();
     for (const p of Array.isArray(b?.prices) ? b.prices as Record<string, unknown>[] : []) {
       const i = num(p?.index, 0, homes.length - 1), fast = speed(p?.fast), wait = speed(p?.wait);
-      if (i === null || !fast || !wait || wait.rentCents <= fast.rentCents || wait.days <= fast.days) return { error: 'The patient price must be higher and take longer than the fast one.' };
+      if (i === null || !Number.isInteger(i)) return { error: 'That home is not on this page.' };
+      if (!fast || !wait || wait.rentCents <= fast.rentCents || wait.days <= fast.days) return { error: 'The patient price must be higher and take longer than the fast one.' };
       homes = homes.map((h, n) => (n === i ? { ...h, fast, wait } : h));
+      priced.add(i);
     }
-    const status = b?.status === 'open' || b?.status === 'closed' ? b.status : lead.status;
+    if (opening && priced.size < homes.length) return { error: 'Check the prices of every home on this page, then open it.', code: 'prices' };
     const email = b?.email === undefined ? lead.email : word(b.email, 254) ? normEmail(b.email) : null;
     if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
-    const until = status === 'open' && lead.status !== 'open' ? new Date(d.now() + OPEN_DAYS * 86_400_000) : lead.expires_at;
-    // Only if nobody changed it meanwhile: a draft Claude edits must not be one a person just opened.
-    const done = await sql`UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now()
-                           WHERE id = ${lead.id} AND status = ${lead.status} RETURNING id`;
-    return done.length ? { status } : { error: 'Someone changed this page just now. Load it again.' };
+    const until = opening ? new Date(d.now() + OPEN_DAYS * 86_400_000) : lead.expires_at;
+    const done = await sql<{ status: LeadRow['status']; version: number }[]>`
+      UPDATE portal_lead SET homes = ${sql.json(homes as never)}, status = ${status}, email = ${email}, expires_at = ${until}, updated_at = now(), version = version + 1
+      WHERE id = ${lead.id} AND version = ${lead.version} RETURNING status, version`;
+    return done.length ? { status: done[0].status, version: done[0].version } : CHANGED;
   }
 
-  /** Every page that is not closed, with what was opened and the call sheet. */
-  async function list() {
-    const rows = await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE status <> 'closed' ORDER BY created_at DESC LIMIT 100`;
+  /** The pages, with what was opened and the call sheet: the newest 100 in use, or the 50 closed last. `more` is how many are not shown. */
+  async function pages(closed = false) {
+    const rows = await sql<(LeadRow & { total: number })[]>`
+      SELECT *, (count(*) OVER ())::int AS total FROM portal_lead WHERE ${closed ? sql`status = 'closed' ORDER BY updated_at DESC, id LIMIT 50` : sql`status <> 'closed' ORDER BY created_at DESC, id LIMIT 100`}`;
+    // Questions and emails have their own forty, so a lot of clicking never pushes them out.
     const events = rows.length ? await sql<(LeadEvent & { lead_id: string })[]>`
-      SELECT lead_id, at, kind, key, label FROM (SELECT *, row_number() OVER (PARTITION BY lead_id ORDER BY at DESC, id DESC) AS n FROM portal_lead_event WHERE lead_id IN ${sql(rows.map((r) => r.id))}) e WHERE n <= 40 ORDER BY at, id` : [];
+      SELECT lead_id, at, kind, key, label FROM (
+        SELECT *, row_number() OVER (PARTITION BY lead_id, (kind, key) IN (('question', 'person'), ('fact', 'email')) ORDER BY at DESC, id DESC) AS n
+        FROM portal_lead_event WHERE lead_id IN ${sql(rows.map((r) => r.id))}) e WHERE n <= 40 ORDER BY at, id` : [];
     const today = new Date(d.now());
-    return rows.map((r) => ({
-      id: r.id, token: r.token, name: r.name, email: r.email, status: r.expires_at.getTime() < d.now() ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
+    const leads = rows.map((r) => ({
+      id: r.id, token: r.token, name: r.name, email: r.email, version: r.version, status: r.status !== 'closed' && over(r) ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
       homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, sqft: h.sqft, yearBuilt: h.yearBuilt, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
       opened: events.filter((e) => e.lead_id === r.id).map((e) => ({ t: e.at.getTime(), kind: e.kind, key: e.key, label: e.label })),
     }));
+    return { leads, more: (rows[0]?.total ?? 0) - rows.length };
+  }
+  const list = async () => (await pages()).leads;
+
+  /**
+   * People who left their name, email or phone on the website in the last 30 days, to start a page from.
+   * Left out: tenants and vendors, an estimate with nobody's name on it, and what is or was held as a possible flood (leads/store.ts).
+   */
+  async function fromWebsite() {
+    const rows = await sql<{ id: string; at: Date; p: Record<string, unknown>; e: { low?: unknown; high?: unknown } | null; page: string | null }[]>`
+      SELECT submission_id AS id, received_at AS at, payload AS p, coalesce(estimate, reply -> 'estimate') AS e,
+             (SELECT id FROM portal_lead WHERE submission_id = l.submission_id ORDER BY status = 'closed', created_at DESC LIMIT 1) AS page
+      FROM lead l
+      WHERE received_at > ${new Date(d.now() - 30 * 86_400_000)} AND coalesce(payload ->> 'lead_type', '') NOT IN ('tenant', 'vendor')
+        AND concat(payload ->> 'name', payload ->> 'email', payload ->> 'phone') <> '' AND status <> 'held' AND NOT (status = 'dead' AND attempts = 0)
+      ORDER BY received_at DESC LIMIT 30`;
+    return rows.map(({ id, at, p, e, page }) => ({
+      id, at, name: word(p.name, 80) || null, email: normEmail(p.email), phone: word(p.phone, 40) || null, zip: word(p.zip, 5) || null,
+      sqft: num(p.sqft, 1, 100_000), beds: num(word(p.bedrooms, 2).replace('+', ''), 0, 20),
+      estimate: typeof e?.low === 'number' && typeof e.high === 'number' ? { low: e.low, high: e.high } : null, pageId: page,
+    }));
   }
 
-  return { row, look, prices, make, change, list };
+  return { row, look, lookOwner, prices, make, change, pages, list, fromWebsite };
 }
 
 export function mountLeads<E extends { Variables: { user: User | null } }>(app: Hono<E>, d: LeadDeps) {
@@ -268,14 +328,15 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     if (!user) return { fail: apiError(c, 401, 'signed_out', 'Please sign in.') };
     return user.staff ? { user } : { fail: apiError(c, 403, 'forbidden', 'Not allowed.') };
   }
-  const no = (c: Context, r: Refused) => apiError(c, 400, 'invalid', r.error);
+  const no = (c: Context, r: Refused) => apiError(c, r.code === 'changed' ? 409 : 400, r.code ?? 'invalid', r.error);
 
   // ── Staff ──────────────────────────────────────────────────────────────
 
   app.post('/leads/look', async (c) => {
     const s = staff(c); if ('fail' in s) return s.fail;
     const hit = await d.limited(c, 'lead-look', s.user.id, 60, 3600_000); if (hit) return hit;
-    const r = await desk.look((await d.json(c))?.address);
+    const b = await d.json(c);
+    const r = b?.address === undefined && b?.owner !== undefined ? await desk.lookOwner(b.owner, b.sqft) : await desk.look(b?.address);
     return refused(r) ? no(c, r) : c.json(r);
   });
 
@@ -300,15 +361,23 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     const s = staff(c); if ('fail' in s) return s.fail;
     const lead = await desk.row(c.req.param('id'));
     if (!lead) return apiError(c, 404, 'not_found', 'Not found.');
-    const r = await desk.change(lead, await d.json(c));
+    const b = await d.json(c);
+    // A person changes what they see: which version that was has to be said.
+    if (!Number.isInteger(b?.version)) return apiError(c, 400, 'invalid', 'Load the page again, then make your change.');
+    const r = await desk.change(lead, b);
     if (refused(r)) return no(c, r);
-    await d.audit(c, r.status === lead.status ? 'lead_changed' : `lead_${r.status}`, s.user.id, null, lead.id);
-    return c.json({ ok: true, status: r.status });
+    await d.audit(c, b?.status === undefined ? 'lead_changed' : `lead_${r.status}`, s.user.id, null, lead.id);
+    return c.json({ ok: true, status: r.status, version: r.version });
   });
 
   app.get('/leads', async (c) => {
     const s = staff(c); if ('fail' in s) return s.fail;
-    return c.json({ leads: await desk.list() });
+    return c.json(await desk.pages(c.req.query('closed') === '1'));
+  });
+
+  app.get('/leads/new', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    return c.json({ leads: await desk.fromWebsite() });
   });
 
   // ── The lead, by their link ────────────────────────────────────────────
@@ -328,7 +397,7 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
 
   app.get('/lead/:token', async (c) => {
     const g = await byToken(c); if ('fail' in g) return g.fail;
-    const team = (await teamOf(sql)).map((m) => ({ topic: m.topic, name: m.name, title: m.title, phone: m.phone }));
+    const team = (await teamOf(sql)).map((m) => ({ topic: m.topic, name: m.name, title: m.title, phone: m.phone, photo: photoOf(m.email) }));
     return c.json({ ...publicLead(g.lead), staff: g.staff, team, picture: !!d.streetView, canSend: !!d.sendQuestion });
   });
 
@@ -344,6 +413,12 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     } catch (err) { logFailure(c, 'portal_lead_photo', err); return apiError(c, 502, 'photo_failed', 'The photo did not load.'); }
   });
 
+  /** Write down one thing they did. The same thing again within a minute is one thing. */
+  const note = async (leadId: string, kind: string, key: string, label: string) => (await sql`
+    INSERT INTO portal_lead_event (lead_id, kind, key, label) SELECT ${leadId}::uuid, ${kind}, ${key}, ${label}
+    WHERE NOT EXISTS (SELECT 1 FROM portal_lead_event WHERE lead_id = ${leadId} AND kind = ${kind} AND key = ${key} AND label = ${label} AND at > now() - interval '1 minute')
+    RETURNING id`).length > 0;
+
   /** What they opened. Staff looking at the page leave no trace on it. */
   app.post('/lead/:token/opened', async (c) => {
     const g = await byToken(c); if ('fail' in g) return g.fail;
@@ -352,8 +427,7 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     const kind = word(b?.kind, 20), key = word(b?.key, 60), label = word(b?.label, 160);
     if (!EVENT_KINDS.has(kind) || !key || !label) return apiError(c, 400, 'invalid', 'Not kept.');
     const hit = await d.limited(c, 'lead-opened', g.lead.id, 400, 24 * 3600_000); if (hit) return hit;
-    await sql`INSERT INTO portal_lead_event (lead_id, kind, key, label) VALUES (${g.lead.id}, ${kind}, ${key}, ${label})`;
-    return c.json({ ok: true, kept: true });
+    return c.json({ ok: true, kept: await note(g.lead.id, kind, key, label) });
   });
 
   app.post('/lead/:token/ask', async (c) => {
@@ -361,23 +435,26 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     const b = await d.json(c);
     const text = typeof b?.text === 'string' ? b.text.replace(/\r\n?/g, '\n').trim() : '';
     if (!isTopic(b?.topic) || text.length < 2 || text.length > 2000) return apiError(c, 400, 'invalid', 'Write your question first.');
-    const email = g.lead.email ?? normEmail(b?.email);
-    if (!email) return apiError(c, 400, 'email', 'Add your email, so we can answer.');
+    const me = g.staff ? c.get('user') as User | null : null;
+    // An email they type is for this question only. The link may have been passed on, so it is never kept as the lead's.
+    const typed = word(b?.email, 300) ? normEmail(b?.email) : undefined;
+    const email = me ? me.email : typed === undefined ? g.lead.email : typed;
+    if (!email) return apiError(c, 400, 'email', typed === null ? 'That email does not look right. Please check it.' : 'Add your email, so we can answer.');
     if (!d.sendQuestion) return apiError(c, 503, 'unavailable', 'Questions cannot be sent from here right now. Please call us.');
     const hit = await d.limited(c, 'lead-ask', g.lead.id, 8, 3600_000); if (hit) return hit;
     const m = (await teamOf(sql)).find((x) => x.topic === b.topic)!;
-    const me = c.get('user') as User | null;
     const state = await askNow(sql, {
-      portfolioId: `lead:${g.lead.id}`, userId: g.staff ? me!.id : null, topic: m.topic,
+      portfolioId: `lead:${g.lead.id}`, userId: me?.id ?? null, topic: m.topic,
       mail: {
-        to: g.staff ? { name: me!.name, email: me!.email } : { name: m.name, email: m.email }, cc: g.staff ? null : m.cc, topic: m.topic === 'jon' ? 'New lead' : `New lead, ${m.label.toLowerCase()}`,
-        from: { name: g.lead.name, email: g.staff ? me!.email : email }, portfolio: 'Not a client yet', portfolioId: '', home: g.lead.homes.map((h) => `${h.address}, ${h.city}`)[0] ?? null, text, test: g.staff,
+        to: me ? { name: me.name, email: me.email } : { name: m.name, email: m.email }, cc: me ? null : m.cc, topic: m.topic === 'jon' ? 'New lead' : `New lead, ${m.label.toLowerCase()}`,
+        from: { name: g.lead.name, email }, portfolio: 'Not a client yet', portfolioId: '', home: g.lead.homes.map((h) => `${h.address}, ${h.city}`)[0] ?? null, text, test: !!me,
+        who: 'lead', link: '/portfolio/leads',
       },
     }, d.sendQuestion);
-    if (!g.staff) {
-      await sql`INSERT INTO portal_lead_event (lead_id, kind, key, label) VALUES (${g.lead.id}, 'question', 'person', ${word(text, 160)})`;
-      if (!g.lead.email) await sql`UPDATE portal_lead SET email = ${email}, updated_at = now() WHERE id = ${g.lead.id} AND email IS NULL`;
+    if (!me) {
+      if (typed && typed !== g.lead.email) await note(g.lead.id, 'fact', 'email', `Gave this email: ${typed}`);
+      await note(g.lead.id, 'question', 'person', word(text, 160));
     }
-    return c.json({ ok: true, state, to: g.staff ? me!.name : m.name, test: g.staff });
+    return c.json({ ok: true, state, to: me ? me.name : m.name, test: !!me, emailHint: masked(email) });
   });
 }

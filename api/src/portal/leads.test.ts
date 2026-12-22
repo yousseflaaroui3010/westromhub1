@@ -1,61 +1,33 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { migrate, type Sql } from '../db';
 import { MemoryStore } from '../security/store';
 import type { QuestionMail } from './ask';
-import { countyHomes, tarrantCounty, type CountyRecord } from './county';
+import type { County, CountyRecord } from './county';
 import { tokenHash } from './crypto';
-import { parseAddress, publicLead, questionsFor, readHome, rentsNear, type LeadHomeRow } from './leads';
+import { leadDesk, parseAddress, publicLead, questionsFor, readHome, rentsNear, type LeadHomeRow } from './leads';
 import type { Lists } from './rentvine';
 
-/* A county file in miniature: invented people and homes, the real columns. */
-const COLS = ['RP', 'Appraisal_Year', 'Account_Num', 'Owner_Name', 'Owner_Address', 'Owner_CityState', 'Situs_Address', 'Exemption_Code', 'State_Use_Code', 'City', 'Deed_Date', 'Total_Value', 'Num_Bathrooms', 'Year_Built', 'Living_Area', 'Swimming_Pool_Ind'];
-const row = (o: Record<string, string>) => COLS.map((c) => ({ RP: 'R', Appraisal_Year: '2026', State_Use_Code: 'A', Swimming_Pool_Ind: 'N', ...o })[c] ?? '').join('|');
-const TEXT = [
-  COLS.join('|'),
-  row({ Account_Num: '1', Owner_Name: 'SAMPLE JUNE', Owner_Address: '9 ELSEWHERE ST', Owner_CityState: 'DENVER ,  CO', Situs_Address: '77 JUNIPER BEND', City: '300011', Deed_Date: '2009-05-01', Total_Value: '356200', Year_Built: '2004', Living_Area: '1985.00', Swimming_Pool_Ind: 'Y' }),
-  row({ Account_Num: '2', Owner_Name: 'OTHER PERSON', Situs_Address: '77 JUNIPER BEND', City: '300022', Deed_Date: '1900-12-31', Total_Value: '200000', Year_Built: '1980', Living_Area: '1400.00' }),
-  row({ Account_Num: '3', Owner_Name: 'SAMPLE JUNE', Situs_Address: '12 OAK LN', City: '300024', Total_Value: '1' }),
-  row({ Account_Num: '4', Owner_Name: 'SHOP LLC', Situs_Address: '77 JUNIPER BEND', City: '300011', State_Use_Code: 'F1' }),
-  row({ Account_Num: '5', Owner_Name: 'NEAR MISS', Situs_Address: '777 JUNIPER BEND', City: '300011' }), '',
-].join('\n');
-function zipDir(text = TEXT) {
-  const data = deflateRawSync(Buffer.from(text, 'latin1'));
-  const head = Buffer.alloc(30); head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(8, 8); head.writeUInt16LE(5, 26);
-  const dir = mkdtempSync(join(tmpdir(), 'cty-'));
-  writeFileSync(join(dir, 'tarrant-homes.zip'), Buffer.concat([head, Buffer.from('a.txt'), data, Buffer.from('PK\x01\x02 the directory that follows')]));
-  return dir;
-}
-
-describe('the county file', () => {
-  const county = tarrantCounty({ dir: zipDir(), fetchImpl: (async () => { throw new Error('should use the kept file'); }) as unknown as typeof fetch });
-
-  it('finds the home in its city, and offers both when the city is not said', async () => {
-    const [one, ...rest] = await county.find({ address: '77 Juniper Bend', city: 'Keller' });
-    expect(rest).toEqual([]);
-    expect(one).toMatchObject({ account: '1', city: 'Keller', valueCents: 35_620_000, sqft: 1985, yearBuilt: 2004, pool: true, deed: '2009-05-01', homestead: false } satisfies Partial<CountyRecord>);
-    const both = await county.find({ address: '77 Juniper Bend' });
-    expect(both.map((r) => r.account)).toEqual(['1', '2']); // homes only: not the shop, not number 777
-    expect(both[1].deed).toBeNull(); // 1900-12-31 is "not known"
-    expect(await county.find({ address: '1 Nowhere Rd' })).toEqual([]);
-  });
-
-  it("finds the owner's other homes", async () => {
-    expect(await county.others('SAMPLE JUNE', '1')).toEqual({ count: 1, addresses: ['12 OAK LN, Fort Worth'] });
-  });
-
-  it('says so when the county changes its columns, and reads lines split across chunks', async () => {
-    const all = async (chunks: string[]) => { const out: string[] = []; for await (const r of countyHomes((async function* () { for (const x of chunks) yield Buffer.from(x, 'latin1'); })())) out.push(r.account); return out; };
-    const cut = TEXT.length / 2 | 0;
-    expect(await all([TEXT.slice(0, 7), TEXT.slice(7, cut), TEXT.slice(cut)])).toEqual(['1', '2', '3', '5']);
-    await expect(all([TEXT.replace('Total_Value', 'Worth')])).rejects.toThrow(/no Total_Value/);
-  });
-});
+/* The county in miniature: invented people and homes. */
+const rec = (o: Partial<CountyRecord>): CountyRecord => ({ account: '0', address: '', city: null, owner: '', ownerAddress: '', ownerCity: '', valueCents: null, sqft: null, yearBuilt: null, pool: null, deed: null, homestead: false, taxYear: '2026', ...o });
+const COUNTY: CountyRecord[] = [
+  rec({ account: '1', address: '77 JUNIPER BEND', city: 'Keller', owner: 'SAMPLE JUNE', ownerAddress: '9 ELSEWHERE ST', ownerCity: 'DENVER, CO', deed: '2009-05-01', valueCents: 35_620_000, yearBuilt: 2004, sqft: 1985, pool: true }),
+  rec({ account: '2', address: '77 JUNIPER BEND', city: 'Arlington', owner: 'OTHER PERSON', valueCents: 20_000_000, yearBuilt: 1980, sqft: 1400 }),
+  rec({ account: '3', address: '12 OAK LN', city: 'Fort Worth', owner: 'SAMPLE JUNE' }),
+];
+let countyDown = false;
+/** Runs before each answer, so a test can hold two calls at the same point. */
+let countyHold: () => Promise<unknown> = async () => {};
+const says = async <T>(v: T): Promise<T> => { await countyHold(); if (countyDown) throw new Error('no file'); return v; };
+const county: County = {
+  find: ({ address, city }) => {
+    const at = COUNTY.filter((r) => r.address === address.toUpperCase()), inCity = at.filter((r) => city && r.city === city);
+    return says((inCity.length ? inCity : at).map((r) => ({ ...r, cityMatches: city ? r.city === city : null })));
+  },
+  byOwner: (name) => says(COUNTY.filter((r) => name.toUpperCase().split(' ').every((w) => r.owner.split(' ').includes(w))).map((r) => ({ ...r, cityMatches: null }))),
+  others: (owner, account) => { const o = COUNTY.filter((r) => r.owner === owner && r.account !== account); return says({ count: o.length, addresses: o.map((r) => `${r.address}, ${r.city}`) }); },
+};
 
 describe('making a page', () => {
   it('reads an address the way people type it, and needs the ZIP', () => {
@@ -95,10 +67,11 @@ describe('making a page', () => {
   });
 
   it('never sends the staff sheet to the lead', () => {
-    const lead = { id: 'x', token: 't', name: 'June Sample', email: 'june@example.com', status: 'open', homes: [{ ...HOME, sheet: { owner: 'Sample June', ownerAddress: '9 Elsewhere St', others: ['12 Oak Ln'] } }] } as never;
+    const lead = { id: 'x', token: 't', name: 'June Sample', email: 'june@example.com', status: 'open', homes: [{ ...HOME, nearby: [{ street: 'Cedar Elm Dr', rentCents: 231_000, sqft: 1900, beds: 3 }], sheet: { owner: 'Sample June', ownerAddress: '9 Elsewhere St', others: ['12 Oak Ln'] } }] } as never;
     const out = JSON.stringify(publicLead(lead));
-    expect(out).not.toMatch(/Elsewhere|Oak|sheet|june@|Sample June/);
-    expect(JSON.parse(out)).toMatchObject({ first: 'June', hasEmail: true });
+    expect(out).not.toMatch(/Elsewhere|Oak|sheet|june@|Sample June|Cedar|street/);
+    expect(JSON.parse(out)).toMatchObject({ first: 'June', emailHint: 'j•••@example.com', homes: [{ nearby: [{ rentCents: 231_000, sqft: 1900, beds: 3 }] }] });
+    expect(JSON.parse(out)).not.toHaveProperty('hasEmail');
   });
 
   const url = process.env.TEST_DATABASE_URL;
@@ -119,33 +92,56 @@ describe('making a page', () => {
         allowedOrigins: ['https://wgcassetguide.com'], store: new MemoryStore(),
         portal: {
           sql, warm: false, now: () => clock, rentvine: async () => null, estimate: async () => ({ low: 2391, high: 2453 }), sendCode: null,
-          county: tarrantCounty({ dir: zipDir() }), sendQuestion: async (m) => { mails.push(m); },
+          county, sendQuestion: async (m) => { mails.push(m); },
         },
       });
     });
     afterAll(async () => { await sql?.unsafe('DROP SCHEMA IF EXISTS lead_test CASCADE'); await sql?.end({ timeout: 5 }); });
     const post = (path: string, body: unknown, cookie = '') => app.request(`/api/portal${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin: 'https://wgcassetguide.com', ...(cookie ? { cookie } : {}) } });
     const get = (path: string, cookie = '') => app.request(`/api/portal${path}`, { headers: cookie ? { cookie } : {} });
-    let id = '', token = '';
+    type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const json = async (r: Response | Promise<Response>) => await (await r).json() as Any;
+    const onDesk = async (lead: string, q = '') => ((await json(get(`/leads${q}`, STAFF))).leads as Any[]).find((l) => l.id === lead)!;
+    /** What the desk does: read the page, then change it. */
+    const change = async (lead: string, body: object, q = '') => post(`/leads/${lead}`, { version: (await onDesk(lead, q)).version, ...body }, STAFF);
+    const make = (o: object = {}) => json(post('/leads', { name: 'Pat Example', home: HOME, ...o }, STAFF));
+    const price = (index: number, fast = 230_000, wait = 240_000) => ({ index, fast: { rentCents: fast, days: 18 }, wait: { rentCents: wait, days: 30 } });
+    const OAK = { ...HOME, address: '12 Oak Ln', city: 'Fort Worth', zip: '76179' };
+    let token = '';
 
     it('is for staff only', async () => {
       for (const p of ['/leads/look', '/leads/prices', '/leads']) { expect((await post(p, {})).status).toBe(401); expect((await post(p, {}, OWNER)).status).toBe(403); }
-      expect((await get('/leads')).status).toBe(401);
-      expect((await get('/leads', OWNER)).status).toBe(403);
+      for (const p of ['/leads', '/leads?closed=1', '/leads/new']) { expect((await get(p)).status).toBe(401); expect((await get(p, OWNER)).status).toBe(403); }
     });
 
     it('looks the address up and suggests prices to start from', async () => {
       const look = await (await post('/leads/look', { address: '77 Juniper Bend, Keller 76248' }, STAFF)).json();
-      expect(look).toMatchObject({ countySays: 'found', place: { city: 'Keller', zip: '76248' }, homes: [{ account: '1', address: '77 Juniper Bend', owner: 'Sample June', sqft: 1985 }] });
+      expect(look).toMatchObject({ countySays: 'found', place: { city: 'Keller', zip: '76248' }, homes: [{ account: '1', address: '77 Juniper Bend', owner: 'Sample June', sqft: 1985, cityMatches: true }] });
       expect(await (await post('/leads/look', { address: '77 Juniper Bend 76248' }, STAFF)).json()).toMatchObject({ countySays: 'several' });
+      // One home, but in another city than they said (or they said none): it may be the wrong house, so a person picks.
+      expect(await json(post('/leads/look', { address: '12 Oak Ln, Haslet 76052' }, STAFF))).toMatchObject({ countySays: 'several', place: { city: 'Haslet' }, homes: [{ account: '3', city: 'Fort Worth', cityMatches: false }] });
+      expect(await json(post('/leads/look', { address: '12 Oak Ln 76179' }, STAFF))).toMatchObject({ countySays: 'several', place: { city: 'Fort Worth' }, homes: [{ cityMatches: null }] });
+      expect(await json(post('/leads/look', { address: '1 Nowhere Rd, Keller 76248' }, STAFF))).toMatchObject({ countySays: 'none', homes: [] });
       const p = await (await post('/leads/prices', { zip: '76248', sqft: 1985, beds: 3 }, STAFF)).json();
       expect(p).toMatchObject({ fast: { rentCents: 239_000, days: 20 }, wait: { rentCents: 245_000, days: 35 } });
       expect((p as { nearby: unknown[] }).nearby).toHaveLength(2);
     });
 
+    it('finds homes by the owner’s name, for a person to pick from', async () => {
+      const r = await json(post('/leads/look', { owner: 'June Sample', sqft: 1985 }, STAFF));
+      expect(r).toMatchObject({ place: null, countySays: 'several' });
+      expect(r.homes.map((h: Any) => h.account)).toEqual(['1', '3']);
+      expect(await json(post('/leads/look', { owner: 'Other Person' }, STAFF))).toMatchObject({ countySays: 'several', homes: [{ account: '2' }] });
+      expect(await json(post('/leads/look', { owner: 'Nobody Here' }, STAFF))).toMatchObject({ countySays: 'none', homes: [] });
+      expect((await post('/leads/look', { owner: ' ' }, STAFF)).status).toBe(400);
+      countyDown = true;
+      expect(await json(post('/leads/look', { owner: 'June Sample' }, STAFF))).toMatchObject({ place: null, countySays: 'off', homes: [] });
+      countyDown = false;
+    });
+
     it('makes a page that opens by its link, with the county facts and none of the staff notes', async () => {
       const made = await (await post('/leads', { name: 'June Sample', home: { ...HOME, account: '1' } }, STAFF)).json() as { id: string; token: string; status: string };
-      ({ id, token } = made);
+      ({ token } = made);
       expect(token).toMatch(/^[\w-]{22}$/);
       const res = await get(`/lead/${token}`);
       expect(res.headers.get('cache-control')).toMatch(/no-store/);
@@ -153,6 +149,9 @@ describe('making a page', () => {
       expect(page).toMatchObject({ first: 'June', staff: false, homes: [{ county: 'Tarrant', valueCents: 35_620_000, ownedSince: 2009, sqft: 1985, pool: true }] });
       expect(page.team.map((t: { name: string }) => t.name)).toContain('Nathan');
       expect(JSON.stringify(page)).not.toMatch(/Denver|Elsewhere|Oak Ln|"sheet"|"account"/i);
+      // Our other clients: what their homes rent for, never which street. Staff keep the streets.
+      expect(page.homes[0].nearby).toEqual([{ rentCents: 231_000, sqft: 1900, beds: 3 }, { rentCents: 245_500, sqft: 2100, beds: 3 }]);
+      expect(JSON.stringify(page)).not.toMatch(/Cedar|Red Bud|street/i);
       expect((await get('/lead/AAAAAAAAAAAAAAAAAAAAAA')).status).toBe(404);
       expect((await get('/lead/1')).status).toBe(404);
     });
@@ -167,32 +166,204 @@ describe('making a page', () => {
       expect(leads[0].homes[0].questions).toHaveLength(3);
     });
 
-    it('sends a question to the right person, asking for an email only when none is known', async () => {
-      expect((await post(`/lead/${token}/ask`, { topic: 'jon', text: 'Can we talk?' })).status).toBe(400);
-      expect(await (await post(`/lead/${token}/ask`, { topic: 'leasing', text: 'Do you allow dogs?', email: 'June@example.com' })).json()).toMatchObject({ state: 'sent', to: 'Marifer' });
-      expect(mails.at(-1)).toMatchObject({ to: { email: 'marifer@westromgroup.com' }, from: { name: 'June Sample', email: 'june@example.com' }, home: '77 Juniper Bend, Keller' });
-      expect(await (await post(`/lead/${token}/ask`, { topic: 'jon', text: 'Can we talk?' })).json()).toMatchObject({ to: 'Jon' }); // remembered
-      expect(mails.at(-1)!.topic).toBe('New lead');
+    it('shows the photo of the person who answers now, and nobody’s email', async () => {
+      const team = async () => (await json(get(`/lead/${token}`))).team as Any[];
+      expect((await team()).map((t) => t.photo)).toEqual(['nathan', 'raeann', 'marifer', 'heather', 'andrea', 'jon'].map((n) => `/team/${n}.webp`));
+      await sql`INSERT INTO portal_team (topic, name, title, email, phone) VALUES ('repairs', 'Robin', 'Repairs', 'robin@westromgroup.com', '(817) 555-0100')`;
+      expect((await team())[0]).toEqual({ topic: 'repairs', name: 'Robin', title: 'Repairs', phone: '(817) 555-0100', photo: null });
+      expect(await (await get(`/lead/${token}`)).text()).not.toContain('@');
+      await sql`DELETE FROM portal_team`;
     });
 
-    it('a draft is for staff until someone opens it; closing or 120 days ends the link', async () => {
-      const d = await (await post('/leads', { name: 'Draft Person', draft: true, home: HOME }, STAFF)).json() as { id: string; token: string };
-      expect((await get(`/lead/${d.token}`)).status).toBe(404);
-      expect((await get(`/lead/${d.token}`, STAFF)).status).toBe(200);
-      await post(`/leads/${d.id}`, { prices: [{ index: 0, fast: { rentCents: 230_000, days: 18 }, wait: { rentCents: 240_000, days: 30 } }], status: 'open' }, STAFF);
-      expect((await (await get(`/lead/${d.token}`)).json() as { homes: unknown[] }).homes[0]).toMatchObject({ fast: { rentCents: 230_000, days: 18 }, county: null, valueCents: null });
-      await post(`/leads/${d.id}`, { status: 'closed' }, STAFF);
-      expect((await get(`/lead/${d.token}`)).status).toBe(404);
-      clock += 121 * 86_400_000;
-      expect((await get(`/lead/${token}`)).status).toBe(404);
-      await post(`/leads/${id}`, { status: 'closed' }, STAFF); await post(`/leads/${id}`, { status: 'open' }, STAFF);
-      expect((await get(`/lead/${token}`)).status).toBe(200);
-      clock -= 121 * 86_400_000;
+    it('keeps the city they typed when the county has the home in another one', async () => {
+      const p = await make({ home: { ...OAK, city: 'Haslet', account: '3' } });
+      expect((await json(get(`/lead/${p.token}`))).homes[0]).toMatchObject({ city: 'Haslet', county: 'Tarrant' });
     });
 
-    it('holds a second home', async () => {
-      expect((await post(`/leads/${id}`, { home: { ...HOME, address: '12 Oak Ln', city: 'Fort Worth', zip: '76179' } }, STAFF)).status).toBe(200);
-      expect((await (await get(`/lead/${token}`)).json() as { homes: { address: string }[] }).homes.map((h) => h.address)).toEqual(['77 Juniper Bend', '12 Oak Ln']);
+    it('takes the first screen too, and the same thing again within a minute is one thing', async () => {
+      const p = await make();
+      const map = { kind: 'page', key: 'map', label: 'Opened the page' };
+      expect(await json(post(`/lead/${p.token}/opened`, map))).toMatchObject({ kept: true });
+      for (let i = 0; i < 5; i++) expect(await json(post(`/lead/${p.token}/opened`, map))).toMatchObject({ ok: true, kept: false });
+      await post(`/lead/${p.token}/opened`, { ...map, key: 'rent', label: 'Your rent' });
+      expect((await onDesk(p.id)).opened.map((o: Any) => o.key)).toEqual(['map', 'rent']);
+      await sql`UPDATE portal_lead_event SET at = at - interval '2 minutes' WHERE lead_id = ${p.id}`;
+      expect(await json(post(`/lead/${p.token}/opened`, map))).toMatchObject({ kept: true });
+    });
+
+    it('sends a question as a new lead’s, to the right person, and asks for an email when none is known', async () => {
+      expect(await json(post(`/lead/${token}/ask`, { topic: 'jon', text: 'Can we talk?' }))).toMatchObject({ code: 'email' });
+      expect(await json(post(`/lead/${token}/ask`, { topic: 'leasing', text: 'Do you allow dogs?', email: 'June@example.com' }))).toMatchObject({ state: 'sent', to: 'Marifer', emailHint: 'j•••@example.com' });
+      expect(mails.at(-1)).toMatchObject({ to: { email: 'marifer@westromgroup.com' }, from: { name: 'June Sample', email: 'june@example.com' }, home: '77 Juniper Bend, Keller', topic: 'New lead, leasing', who: 'lead', link: '/portfolio/leads' });
+    });
+
+    it('uses an email typed with a question once: a wrong one is not kept, and staff see it', async () => {
+      const p = await make();
+      const send = (o: object) => json(post(`/lead/${p.token}/ask`, { topic: 'jon', text: 'Can we talk?', ...o }));
+      const hint = async () => (await json(get(`/lead/${p.token}`))).emailHint;
+      expect(await send({ email: 'typo@exmaple.com' })).toMatchObject({ ok: true });
+      expect(await hint()).toBeNull();
+      expect(await send({})).toMatchObject({ code: 'email' }); // the next visitor is not answered at someone else's
+      expect((await onDesk(p.id)).email).toBeNull();
+      expect((await onDesk(p.id)).opened).toMatchObject([{ kind: 'fact', key: 'email', label: 'Gave this email: typo@exmaple.com' }, { kind: 'question', label: 'Can we talk?' }]);
+
+      await change(p.id, { email: 'Pat@example.com' });
+      expect(await hint()).toBe('p•••@example.com');
+      expect(await send({ text: 'Hello?' })).toMatchObject({ emailHint: 'p•••@example.com' });
+      expect(mails.at(-1)!.from.email).toBe('pat@example.com');
+      expect(await send({ text: 'From my work email', email: 'work@example.com' })).toMatchObject({ emailHint: 'w•••@example.com' });
+      expect(mails.at(-1)!.from.email).toBe('work@example.com');
+      expect(await send({ text: 'Oops', email: 'not an email' })).toMatchObject({ code: 'email' }); // not quietly answered elsewhere
+      expect((await onDesk(p.id)).email).toBe('pat@example.com');
+      expect((await change(p.id, { email: 'nonsense' })).status).toBe(400);
+      expect((await change(p.id, { email: '' })).status).toBe(200);
+      expect(await hint()).toBeNull();
+    });
+
+    it('sends a staff member’s test to themselves, and leaves no trace', async () => {
+      const p = await make({ email: 'pat@example.com' });
+      expect(await json(post(`/lead/${p.token}/ask`, { topic: 'jon', text: 'A test', email: 'other@example.com' }, STAFF))).toMatchObject({ to: 'Jon Westrom', test: true, emailHint: 'j•••@westromgroup.com' });
+      expect(mails.at(-1)).toMatchObject({ to: { email: 'jon@westromgroup.com' }, cc: null, from: { email: 'jon@westromgroup.com' }, test: true });
+      expect((await onDesk(p.id)).opened).toEqual([]);
+    });
+
+    it('a lot of clicking does not push a question off the desk', async () => {
+      const p = await make({ email: 'pat@example.com' });
+      await post(`/lead/${p.token}/ask`, { topic: 'jon', text: 'Please call me' });
+      await sql`INSERT INTO portal_lead_event (lead_id, at, kind, key, label) SELECT ${p.id}::uuid, now() + n * interval '1 second', 'page', 'p' || n, 'x' FROM generate_series(1, 60) n`;
+      const { opened } = await onDesk(p.id);
+      expect(opened).toHaveLength(41);
+      expect(opened[0].label).toBe('Please call me');
+    });
+
+    it('opens a page only with the prices of every home, for the page as the person saw it', async () => {
+      const p = await make({ draft: true });
+      expect((await get(`/lead/${p.token}`)).status).toBe(404);
+      expect((await get(`/lead/${p.token}`, STAFF)).status).toBe(200);
+      const seen = (await onDesk(p.id)).version;
+      // Meanwhile Claude adds a home to the draft.
+      const desk = leadDesk({ sql, county, estimate: null, now: () => clock });
+      expect(await desk.change((await desk.row(p.id))!, { home: OAK })).toMatchObject({ status: 'draft', version: seen + 1 });
+
+      const stale = await post(`/leads/${p.id}`, { version: seen, prices: [price(0)], status: 'open' }, STAFF);
+      expect([stale.status, (await json(stale)).code]).toEqual([409, 'changed']);
+      for (const body of [{ status: 'open' }, { status: 'open', prices: [price(0)] }, { status: 'open', prices: [price(0), price(0)] }]) {
+        const r = await change(p.id, body);
+        expect([r.status, (await json(r)).code]).toEqual([400, 'prices']);
+      }
+      for (const index of [0.5, 2, -1, 'x']) expect((await change(p.id, { status: 'open', prices: [price(0), { ...price(1), index }] })).status).toBe(400);
+      expect((await post(`/leads/${p.id}`, { status: 'closed' }, STAFF)).status).toBe(400); // the desk says which version it saw
+      expect((await change(p.id, { status: 'draft' })).status).toBe(400);
+      expect(await onDesk(p.id)).toMatchObject({ status: 'draft', version: seen + 1, homes: [{ fast: { rentCents: 239_000 } }, { address: '12 Oak Ln' }] }); // nothing written
+      expect((await get(`/lead/${p.token}`)).status).toBe(404);
+
+      expect(await json(change(p.id, { status: 'open', prices: [price(0), price(1, 180_000, 190_000)] }))).toEqual({ ok: true, status: 'open', version: seen + 2 });
+      expect((await json(get(`/lead/${p.token}`))).homes).toMatchObject([{ fast: { rentCents: 230_000, days: 18 }, county: null, valueCents: null }, { fast: { rentCents: 180_000 } }]);
+      // Open already: a price needs no second opening.
+      expect((await change(p.id, { prices: [price(0, 220_000)] })).status).toBe(200);
+      expect(await desk.change((await desk.row(p.id))!, { version: 1, email: 'x@example.com' })).toMatchObject({ code: 'changed' });
+    });
+
+    it('reopens a draft, a page or a closed page whose time is over, in one call, with prices, for 120 days', async () => {
+      const DAY = 86_400_000;
+      const draft = await make({ draft: true }), open = await make(), closed = await make();
+      await change(closed.id, { status: 'closed' });
+      expect((await get(`/lead/${closed.token}`)).status).toBe(404);
+      const start = clock;
+      clock += 121 * DAY;
+      for (const p of [draft, open, closed]) {
+        const q = p === closed ? '?closed=1' : '';
+        expect((await get(`/lead/${p.token}`)).status).toBe(404);
+        expect((await onDesk(p.id, q)).status).toBe(p === closed ? 'closed' : 'expired');
+        expect(await json(change(p.id, { status: 'open' }, q))).toMatchObject({ code: 'prices' });
+        expect(await json(change(p.id, { status: 'open', prices: [price(0)] }, q))).toMatchObject({ ok: true, status: 'open' });
+        expect(await onDesk(p.id)).toMatchObject({ status: 'open', until: new Date(clock + 120 * DAY).toISOString() });
+        expect((await json(get(`/lead/${p.token}`))).homes[0].fast.rentCents).toBe(230_000);
+      }
+      clock = start;
+    });
+
+    it('never loses a home when two are added at once: the second is told to look again', async () => {
+      const p = await make();
+      const { version } = await onDesk(p.id);
+      let arrived = 0, go = () => {};
+      const both = new Promise<void>((r) => { go = r; });
+      countyHold = async () => { if (++arrived === 2) go(); await both; }; // both have read the page before either writes
+      const add = (address: string) => post(`/leads/${p.id}`, { version, home: { ...HOME, address, account: '9' } }, STAFF);
+      const answers = await Promise.all([add('1 First St'), add('2 Second St')]);
+      countyHold = async () => {};
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+      const won = answers[0].status === 200 ? '1 First St' : '2 Second St', lost = won === '1 First St' ? '2 Second St' : '1 First St';
+      expect((await onDesk(p.id)).homes.map((h: Any) => h.address)).toEqual(['77 Juniper Bend', won]);
+      await change(p.id, { home: { ...HOME, address: lost } });
+      expect((await json(get(`/lead/${p.token}`))).homes.map((h: Any) => h.address)).toEqual(['77 Juniper Bend', won, lost]);
+    });
+
+    it('keeps what the county said when a home is corrected while the county does not answer', async () => {
+      const p = await make({ home: { ...HOME, account: '1' } });
+      countyDown = true;
+      await change(p.id, { home: { ...HOME, beds: 4, account: '1' } });
+      expect((await onDesk(p.id)).homes).toMatchObject([{ beds: 4, valueCents: 35_620_000, sheet: { owner: 'Sample June' } }]);
+      await change(p.id, { home: HOME }); // "not that house": its facts go
+      countyDown = false;
+      expect((await onDesk(p.id)).homes).toMatchObject([{ valueCents: null, sheet: null }]);
+    });
+
+    it('starts from the people who wrote on the website', async () => {
+      const at = new Date(clock - 86_400_000);
+      const lead = async (n: number, payload: object, o: Any = {}) => {
+        const sid = `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+        await sql`INSERT INTO lead (submission_id, received_at, status, attempts, payload, estimate, reply) VALUES (${sid}, ${new Date((o.at ?? at).getTime() - n * 1000)}, ${o.status ?? 'delivered'}, ${o.attempts ?? 1},
+          ${sql.json({ name: '', email: '', phone: '', lead_type: null, zip: '76248', sqft: 1985, bedrooms: null, ...payload } as never)}, ${o.estimate ? sql.json(o.estimate) : null}, ${o.reply ? sql.json(o.reply) : null})`;
+        return sid;
+      };
+      const a = await lead(1, { name: 'Ann Owner', email: 'Ann@example.com', phone: '+18175550100', lead_type: 'owner', bedrooms: '5+' }, { estimate: { low: 2391, high: 2453, comps: [{ rent: 1 }] } });
+      const b = await lead(2, { email: 'who@example.com' }, { reply: { ok: true, estimate: { low: 1800, high: 1950 } } });
+      const c = await lead(3, { name: 'Undelivered Person', phone: '+18175550101' }, { status: 'dead', attempts: 30 });
+      await lead(4, { name: 'A Tenant', lead_type: 'tenant' });
+      await lead(5, { name: 'A Vendor', lead_type: 'vendor' });
+      await lead(6, {}); // an estimate, nobody's name
+      await lead(7, { name: 'Flood' }, { status: 'held' });
+      await lead(8, { name: 'Closed flood' }, { status: 'dead', attempts: 0 });
+      await lead(9, { name: 'Long Ago' }, { at: new Date(clock - 31 * 86_400_000) });
+      const list = async () => (await json(get('/leads/new', STAFF))).leads as Any[];
+      expect(await list()).toEqual([
+        { id: a, at: new Date(at.getTime() - 1000).toISOString(), name: 'Ann Owner', email: 'ann@example.com', phone: '+18175550100', zip: '76248', sqft: 1985, beds: 5, estimate: { low: 2391, high: 2453 }, pageId: null },
+        { id: b, at: new Date(at.getTime() - 2000).toISOString(), name: null, email: 'who@example.com', phone: null, zip: '76248', sqft: 1985, beds: null, estimate: { low: 1800, high: 1950 }, pageId: null },
+        expect.objectContaining({ id: c, name: 'Undelivered Person' }),
+      ]);
+
+      for (const bad of ['00000000-0000-4000-8000-999999999999', '-'.repeat(36), 7]) expect((await post('/leads', { name: 'Ann Owner', submissionId: bad, home: HOME }, STAFF)).status).toBe(400);
+      const first = await make({ name: 'Ann Owner', submissionId: a });
+      expect((await list())[0].pageId).toBe(first.id);
+      const second = await make({ name: 'Ann Owner', submissionId: a });
+      await change(second.id, { status: 'closed' });
+      expect((await list())[0].pageId).toBe(first.id); // the one in use
+
+      for (let n = 20; n < 55; n++) await lead(n, { name: `Person ${n}` });
+      expect(await list()).toHaveLength(30);
+      expect((await list())[0].id).toBe(a);
+    });
+
+    it('says how many pages are not shown, and keeps closed ones within reach', async () => {
+      const before = await json(get('/leads', STAFF));
+      expect(before.more).toBe(0);
+      const p = await make();
+      await change(p.id, { status: 'closed' });
+      expect(await onDesk(p.id)).toBeUndefined();
+      const closed = await json(get('/leads?closed=1', STAFF));
+      expect(closed.leads[0]).toMatchObject({ id: p.id, status: 'closed', homes: [{ address: '77 Juniper Bend' }] });
+      const fill = (status: string, n: number) => sql`INSERT INTO portal_lead (id, token, name, homes, status, expires_at, created_at)
+        SELECT gen_random_uuid(), ${status} || i, 'Filler', '[]', ${status}, '2030-01-01', '2020-01-01' FROM generate_series(1, ${n}::int) i`;
+      await fill('draft', 100); await fill('closed', 50);
+      const all = await json(get('/leads', STAFF));
+      expect([all.leads.length, all.more]).toEqual([100, before.leads.length]);
+      const old = await json(get('/leads?closed=1', STAFF));
+      expect([old.leads.length, old.more]).toEqual([50, closed.leads.length]);
+    });
+
+    it('answers "not found" for an id that is not one', async () => {
+      expect((await post(`/leads/${'-'.repeat(36)}`, { version: 1 }, STAFF)).status).toBe(404);
     });
   });
 });
