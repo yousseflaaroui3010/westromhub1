@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { noteFor } from './LeadCard';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { LeadCard, noteFor } from './LeadCard';
 import {
-  arrange, cityNote, draftOf, factsOf, formOf, leadOption, madeSay, offeredEmail, oddPrice, pageOf, pageWith, phoneSay, pricesBody, readFacts, readPrices, samePage, sorted, startPrices,
+  alreadySay, arrange, cityNote, draftOf, factsNow, factsOf, isTheirs, priceFacts, webFacts, whyNot, formOf, leadOption, madeSay, offeredEmail, oddPrice, pageOf, pageWith, phoneSay, pricesBody, readFacts, readPrices, samePage, sorted, startPrices,
   stateOf, telOf, typedPlace, websiteLeads, websiteLine, whatChanged, withZip,
   type CountyHome, type LeadHomeRow, type LeadRow, type NewLead,
 } from './desk';
@@ -9,13 +11,22 @@ import type { Opened } from './lead';
 
 // Invented people and homes only.
 const NOW = Date.parse('2026-12-22T15:00:00Z');
-const home = (address: string, over: Partial<LeadHomeRow> = {}): LeadHomeRow => ({ address, city: 'Haslet', zip: '76052', beds: 4, sqft: 2390, yearBuilt: 2013, valueCents: null, fast: { rentCents: 265_000, days: 20 }, wait: { rentCents: 274_000, days: 35 }, nearby: 0, sheet: null, questions: [], ...over });
+const home = (address: string, over: Partial<LeadHomeRow> = {}): LeadHomeRow => ({ address, city: 'Haslet', zip: '76052', beds: 4, baths: 2, pool: null, sqft: 2390, yearBuilt: 2013, valueCents: null, fast: { rentCents: 265_000, days: 20 }, wait: { rentCents: 274_000, days: 35 }, nearby: 0, sheet: null, questions: [], ...over });
 const page = (id: string, over: Partial<LeadRow> = {}): LeadRow => ({ id, token: 't'.repeat(22), version: 1, name: 'June Sample', email: null, status: 'open', made: '2026-12-01T15:00:00Z', until: '2027-03-01T15:00:00Z', opened: [], homes: [home('1806 Prairie Rose Dr')], ...over });
 const web = (id: string, over: Partial<NewLead> = {}): NewLead => ({ id, at: '2026-12-22T14:00:00Z', name: 'June Sample', email: 'june@example.com', phone: '+18175550142', zip: '76052', sqft: 2400, beds: 4, estimate: { low: 2543, high: 2738 }, pageId: null, ...over });
 const county: CountyHome = { account: '01234567', address: '1806 Prairie Rose Dr', city: 'Fort Worth', owner: 'Sample June', sqft: 2390, yearBuilt: 2013, pool: false, cityMatches: false };
 const looked = (min: number, o: Partial<Opened> = {}): Opened => ({ t: NOW - min * 60_000, kind: 'page', key: 'rent', label: 'The rent', ...o });
 
+const card = (over: Partial<Parameters<typeof LeadCard>[0]>) => renderToStaticMarkup(createElement(LeadCard, { name: 'June Sample', line: '', now: NOW, log: [looked(2)], children: null, ...over }));
+
 describe('what a page is, and what is said about it', () => {
+  it('says "Call now" only when it calls', () => {
+    expect(card({ phone: '+18175550142' })).toMatch(/<a [^>]*href="tel:\+18175550142"[^>]*>.*Call now<\/a>/);
+    expect(card({ phone: null })).toContain('Looking now');
+    expect(card({ phone: null })).not.toContain('Call now');
+    expect(card({ phone: '+18175550142', log: [looked(60)] })).not.toContain('Call now');
+  });
+
   it('ends an open page on its last day, even when the screen is old', () => {
     expect(stateOf(page('a', { until: '2026-12-22T14:59:00Z' }), NOW)).toBe('expired');
     expect(stateOf(page('a'), NOW)).toBe('open');
@@ -58,6 +69,22 @@ describe('when someone else changes a page', () => {
     expect(whatChanged(page('a', { status: 'draft' }), was)).toContain('the page was opened');
     expect(whatChanged(was, undefined)).toContain('someone may have closed it');
     expect(whatChanged(was, page('a', { status: 'closed' }))).toContain('someone may have closed it');
+  });
+
+  it('sees a corrected home, and says which way it changed', () => {
+    const was = page('a');
+    const zip = page('a', { homes: [home('1806 Prairie Rose Dr', { zip: '76180' })] }), street = page('a', { homes: [home('12 Larkspur Ct')] });
+    expect(samePage(was, zip)).toBe(false);
+    expect(samePage(was, page('a', { homes: [home('1806 Prairie Rose Dr', { baths: 3 })] }))).toBe(false);
+    expect(whatChanged(was, zip)).toBe('Someone changed this page just now: the facts of 1806 Prairie Rose Dr changed.');
+    expect(whatChanged(was, street)).toContain('12 Larkspur Ct was added, 1806 Prairie Rose Dr was taken off');
+  });
+
+  it('starts a correction from every fact on the page, and knows which ones move the price', () => {
+    const f = factsNow(home('1806 Prairie Rose Dr', { baths: 2.5 }));
+    expect(f).toMatchObject({ address: '1806 Prairie Rose Dr', city: 'Haslet', zip: '76052', beds: '4', baths: '2.5', sqft: '2390', yearBuilt: '2013' });
+    expect(priceFacts({ ...f, sqft: '2,390' })).toBe(priceFacts(f));
+    for (const k of ['zip', 'sqft', 'beds'] as const) expect(priceFacts({ ...f, [k]: '5' })).not.toBe(priceFacts(f));
   });
 
   it('sends every home with the version, and opens in the same call', () => {
@@ -118,6 +145,33 @@ describe('leads from the website', () => {
     expect(startPrices({ low: 2000, high: 2000 })!.wait.rentCents).toBe(201_000);
   });
 
+  it('carries the website’s ZIP, price and bedrooms only to the home they told it about', () => {
+    const other = { ...county, account: '2', address: '12 Larkspur Ct', sqft: 3370 }, from = web('a');
+    expect(isTheirs(from, county, [county, other])).toBe(true);
+    expect(isTheirs(from, other, [county, other])).toBe(false);
+    // 5%: a rounded size is the same home, a room more is not.
+    expect(isTheirs(web('a', { sqft: 1000 }), { ...county, sqft: 1050 }, [])).toBe(true);
+    expect(isTheirs(web('a', { sqft: 1000 }), { ...county, sqft: 1051 }, [])).toBe(false);
+    // Any doubt is a no: two of that size, a size not known, another ZIP typed by hand, nothing from the county.
+    expect(isTheirs(from, county, [county, { ...other, sqft: 2420 }])).toBe(false);
+    expect(isTheirs(web('a', { sqft: null }), county, [county])).toBe(false);
+    expect(isTheirs(from, { ...county, sqft: null }, [county])).toBe(false);
+    expect(isTheirs(from, county, [county], '76179')).toBe(false);
+    expect(isTheirs(from, null, [])).toBe(false);
+
+    expect(factsOf(null, other, from)).toMatchObject({ name: 'June Sample', email: 'june@example.com', zip: '', beds: '', sqft: '3370' });
+    expect(readFacts(factsOf(null, other, from), true)).toMatchObject({ field: 'zip' });
+    expect(whyNot(from, other)).toEqual({ said: 'They told the website 2,400 sq ft, and the county has 3,370 sq ft here. So this looks like another home: type its own ZIP and bedrooms.', ask: false });
+    expect(whyNot(from, county).said).toMatch(/more than one home of about this size/);
+    expect(whyNot(from, null)).toMatchObject({ ask: true });
+    expect(webFacts(from)).toBe('ZIP 76052, 4 bedrooms and their estimate');
+  });
+
+  it('says there is a page already, and never hands out a draft’s link', () => {
+    expect(alreadySay('June', 'open')).toContain('Send them this link');
+    expect(alreadySay('June', 'draft')).toBe('Someone here made June’s page a moment ago, so nothing was made twice. Only Westrom can see it until it is opened.');
+  });
+
   it('offers the email they gave with a question', () => {
     const log = [looked(9, { kind: 'fact', key: 'email', label: 'Answer them at june.b@example.com.' })];
     expect(offeredEmail(log, null)).toBe('june.b@example.com');
@@ -170,7 +224,7 @@ describe('what may be sent', () => {
   });
 
   it('refuses a fact it cannot read instead of dropping it', () => {
-    const f = { ...factsOf({ address: '1806 Prairie Rose Dr', city: 'Haslet', zip: '76052' }, county, web('a')), sqft: '2,390' };
+    const f = { ...factsOf({ address: '1806 Prairie Rose Dr', city: 'Haslet', zip: '76052' }, county, web('a'), true), sqft: '2,390' };
     expect(readFacts(f, true)).toMatchObject({ sqft: 2390, beds: 4, baths: null });
     expect(readFacts({ ...f, beds: '4 or 5' }, true)).toMatchObject({ field: 'beds' });
     expect(readFacts({ ...f, sqft: '23' }, true)).toMatchObject({ field: 'sqft' });

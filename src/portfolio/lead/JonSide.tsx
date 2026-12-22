@@ -21,7 +21,7 @@ export function JonSide({ onOpen }: { onOpen: (lead: string, index: number) => v
   }, []);
   const rows = LEADS.map((lead) => ({ lead, log: openedBy(lead.key) })).sort((a, b) => (b.log.at(-1)?.t ?? 0) - (a.log.at(-1)?.t ?? 0));
   return (
-    <section className="lx-jon" data-tone="paper" id="top">
+    <main className="lx-jon" data-tone="paper" id="top">
       <p className="mx-hello">What Jon sees</p>
       <h1 className="mx-headline">One address, <em>one page.</em></h1>
       <Maker onOpen={onOpen} />
@@ -34,7 +34,7 @@ export function JonSide({ onOpen }: { onOpen: (lead: string, index: number) => v
           </div>
         </LeadCard>
       ))}</ul>
-    </section>
+    </main>
   );
 }
 
