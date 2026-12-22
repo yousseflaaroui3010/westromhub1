@@ -159,19 +159,6 @@ export function Manifesto({ portfolio, perms }: { portfolio: Portfolio; perms: P
   );
 }
 
-export function ProspectManifesto({ portfolio }: { portfolio: Portfolio }) {
-  const h = portfolio.homes[0];
-  return (
-    <section className="pf-manifesto" data-tone="navy" id="summary">
-      <p className="pf-kicker">What we see</p>
-      <Statement pieces={[
-        `A ${h.beds != null ? `${NUM[h.beds] ?? h.beds}-bedroom ` : ''}home in`, { em: h.city }, 'that should lease for', { em: `${money(h.marketLowCents ?? 0)} to ${money(h.marketHighCents ?? 0)}` },
-        'a month, in about', { em: 'three weeks.' },
-      ]} />
-    </section>
-  );
-}
-
 /* ── Homes ───────────────────────────────────────────── */
 
 export function homeLine(h: Home, perms: Perms) {
@@ -578,52 +565,6 @@ export function Access({ portfolio, members, perms, role }: { portfolio: Portfol
         </div>
       </div>
     </Chapter>
-  );
-}
-
-/* ── Prospect ────────────────────────────────────────── */
-
-const SIX = [
-  ['The agreement', 'Read the whole management agreement before you sign, in plain words.'],
-  ['One plan', '10% of rent collected, $135 monthly minimum, 75% of the first month for a new lease, $225 a renewal.'],
-  ['Pets', 'Case by case, backed by a pet guarantee that covers damage beyond the deposit.'],
-  ['Screening', 'Income, rental history, credit and background, the same for every applicant.'],
-  ['Repairs', 'Anything over $350 waits for your OK, and every invoice lands on this page.'],
-  ['Owners say', '“I check one page instead of chasing emails. My statement explains itself.”'],
-];
-
-export function SixThings() {
-  return (
-    <Chapter id="why" kicker="Working with Westrom Group" title={<>Six things <em>to know.</em></>}>
-      <dl className="pf-six">{SIX.map(([t, b]) => <div key={t}><dt>{t}</dt><dd>{b}</dd></div>)}</dl>
-    </Chapter>
-  );
-}
-
-export function ProspectHome({ portfolio, perms, onOpen }: { portfolio: Portfolio; perms: Perms; onOpen: (h: Home) => void }) {
-  const h = portfolio.homes[0];
-  return (
-    <Chapter id="homes" kicker="Your home" title={<>{h.address.split(' ').slice(1).join(' ')}, <em>priced.</em></>}>
-      <div className="pf-prospect">
-        <button className="pf-plate-btn" onClick={() => onOpen(h)} aria-label={`Open ${h.address}`}><HomePicture home={h} perms={perms} className="pf-plate-pic" /></button>
-        <div>
-          <p className="pf-lede">Homes like yours near {h.zip} lease for {money(h.marketLowCents ?? 0)} to {money(h.marketHighCents ?? 0)}. We would list it at {money(h.units[0].rentCents)}.</p>
-          <MarketLine home={h} />
-        </div>
-      </div>
-    </Chapter>
-  );
-}
-
-export function ProspectCta({ portfolio }: { portfolio: Portfolio }) {
-  return (
-    <section className="pf-chapter pf-cta" data-tone="paper">
-      <Reveal className="pf-chapter-in">
-        <h2 className="pf-title">Sign once. <em>Keep this page.</em></h2>
-        <p className="pf-lede">The day you sign, this page becomes your portfolio for {portfolio.homes[0].address}: the lease, the rent, every statement and update.</p>
-        <div className="pf-cta-row"><button className="pf-btn is-red">Read the agreement</button><span className="pf-muted">or call {portfolio.manager.name} at {portfolio.manager.phone}</span></div>
-      </Reveal>
-    </section>
   );
 }
 

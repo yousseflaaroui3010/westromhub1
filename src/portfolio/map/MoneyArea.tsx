@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, BadgeCheck, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Image, Info, Phone, Printer, ScrollText, X } from 'lucide-react';
 import type { Portfolio } from '../data';
 import { fmtDate, fmtMonth, money } from '../ui';
 import { Empty, FilterBar, matches } from './areas';
+import { useSheet } from './useSheet';
 import { HANDOVER, KIND_LABEL, RESERVE_CENTS, addsUp, feeShare, totals, type BookMonth, type DocRef, type Kind, type Line } from './book';
 
 const KIND_ORDER: Kind[] = ['rent', 'late fee', 'added', 'fee', 'repair', 'deposit', 'payout', 'carried'];
@@ -281,18 +282,6 @@ function YearView({ book, onPick }: { book: BookMonth[]; onPick: (i: number) => 
 }
 
 /* ---------------- One line, with its proof ---------------- */
-
-function useSheet(onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-    window.addEventListener('keydown', onKey, true);
-    return () => { window.removeEventListener('keydown', onKey, true); prev?.focus?.(); };
-  }, [onClose]);
-  return ref;
-}
 
 const DOC_ICON = { invoice: FileText, lease: ScrollText, agreement: ScrollText, statement: FileText, photos: Image } as const;
 
