@@ -4,6 +4,7 @@
 
 import { permissions, tenantLabel, type Role } from './access';
 import { billLabel, lastPaid, monthFigures, totalFigures, type ExplainedMonth, type LedgerSummary } from './ledger';
+import { texasDay } from './meld';
 import type { PortfolioData, PortfolioHome } from './rentvine';
 
 type Style = 'ranch' | 'twostory' | 'cottage' | 'modern' | 'duplex';
@@ -90,9 +91,10 @@ const DAY = 86_400_000;
 const daysUntil = (iso: string, now: number) => Math.round((Date.parse(`${iso}T12:00:00Z`) - now) / DAY);
 
 function nextProtestDeadline(now: number): string {
-  const d = new Date(now);
-  const y = d.getUTCMonth() > 4 || (d.getUTCMonth() === 4 && d.getUTCDate() > 15) ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
-  return `${y}-05-15`;
+  // May 15; on a weekend, the Monday after (Texas Tax Code 41.44 and 1.06).
+  const last = (y: number) => { const w = new Date(Date.UTC(y, 4, 15)).getUTCDay(); return `${y}-05-${w === 6 ? 17 : w === 0 ? 16 : 15}`; };
+  const today = texasDay(now), y = Number(today.slice(0, 4));
+  return today <= last(y) ? last(y) : last(y + 1);
 }
 
 export const WESTROM_CONTACT = { name: 'Westrom Group', title: 'Your property management team', phone: '(817) 445-1108', email: 'info@westromgroup.com' };
@@ -114,6 +116,9 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
       photo: added.has(h.id) ? `${photo(h.id)}?v=${added.get(h.id)}` : h.photoUrl || h.photoFile || street ? photo(h.id) : undefined,
       beds: first?.beds ?? null, baths: first?.baths ?? null, sqft: first?.sqft ?? null, yearBuilt: h.yearBuilt,
       hoa: null,
+      // Public record: the county's own value.
+      tax: h.tax ? { valueCents: h.tax.valueCents, year: h.tax.year, account: h.tax.account } : null,
+      near: perms.has('market:view') && perms.has('tenancy:view') ? h.near : undefined,
       marketLowCents: perms.has('market:view') ? h.marketLowCents : null,
       marketHighCents: perms.has('market:view') ? h.marketHighCents : null,
       units: h.units.map((u) => {
@@ -157,9 +162,10 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
   // maintenance requests and how fast they were closed (PropertyMeld).
   const meldsSetUp = perms.has('feed:view') && data.homes.some((h) => h.melds !== undefined);
   const melds = !perms.has('homes:view') || !perms.has('feed:view') ? [] : data.homes.flatMap((h) => (h.melds ?? []).map((m) => ({
-    ...m, home: h.address, days: m.opened && m.closed ? Math.max(0, Math.round((Date.parse(m.closed) - Date.parse(m.opened)) / 86_400_000)) : null,
+    ...m, visit: m.visit && m.visit >= texasDay(now) ? m.visit : null, home: h.address, days: m.opened && m.closed ? Math.max(0, Math.round((Date.parse(m.closed) - Date.parse(m.opened)) / 86_400_000)) : null,
   }))).sort((a, b) => (b.opened ?? '').localeCompare(a.opened ?? ''));
-  const repairs = !money || !ledger ? [] : ledger.bills.map((b) => ({ date: b.date, home: b.home, description: billLabel(b.description), amountCents: b.amountCents }));
+  const repairs = !money || !ledger ? [] : ledger.bills.map((b) => ({ date: b.date, home: b.home, description: billLabel(b.description), amountCents: b.amountCents, refund: b.refund,
+    href: b.billId ? `/api/portal/portfolios/${encodeURIComponent(data.id)}/bills/${encodeURIComponent(b.billId)}/pdf` : undefined }));
   const care = (repairs.length || melds.length || meldsSetUp) ? { repairs, melds, meldsSetUp } : undefined;
 
   // What happened lately, newest first: payments to the owner, requests closed, leases signed.
@@ -168,12 +174,12 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     for (const m of [...figures].reverse().slice(0, 3)) {
       if (m.paidCents <= 0) continue;
       const part = explained.find((e) => e.month === m.month)?.partial;
-      const came = `${dollars(m.rentCents + m.otherInCents)} of rent came in for ${monthName(m.month)}`;
+      const came = `${dollars(m.rentCents + m.otherInCents)} came in from ${data.homes.length === 1 ? 'your tenant' : 'your tenants'} in ${monthName(m.month)}`;
       const went = `${dollars(m.paidCents)} went to your account`;
       feed.push({
         date: paidOn?.startsWith(m.month) ? paidOn : `${m.month}-28`, kind: 'payment', title: `${dollars(m.paidCents)} paid to you`,
         // A month whose fees and repairs are still being copied never says there were none.
-        body: part ? `${came}; ${went}.` : `${came}; after Westrom's fee and ${m.billsCents > 0 ? `${dollars(m.billsCents)} of bills` : 'no bills'}, ${went}.`,
+        body: part ? `${came}; ${went}.` : `${came}; after ${dollars(m.feesCents)} of fees and ${m.billsCents > 0 ? `${dollars(m.billsCents)} of bills` : 'no bills'}, ${went}.`,
       });
     }
   }
@@ -211,7 +217,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
     }
     keyDates.sort((a, b) => a.date.localeCompare(b.date));
     keyDates.splice(3);
-    keyDates.push({ date: nextProtestDeadline(now), title: 'Property tax protest deadline', detail: `Check the appraisal notice for ${data.homes.length === 1 ? 'your home' : `all ${data.homes.length} homes`}`, kind: 'tax', href: '/taxes' });
+    keyDates.push({ date: nextProtestDeadline(now), title: 'Property tax protest deadline', detail: `Or 30 days after the county sends your notice, if that is later. Check it for ${data.homes.length === 1 ? 'your home' : `all ${data.homes.length} homes`}.`, kind: 'tax', href: '/taxes' });
   }
 
   const documents = !perms.has('documents:view') ? [] : data.files.flatMap((f) => {

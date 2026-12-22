@@ -6,13 +6,18 @@
 // - `property=` filters /meld/; `order_by=-created` sorts; pages follow `next`.
 // - `completion_date` is the FIRST VENDOR APPOINTMENT; `marked_complete` is the
 //   real closing date, so "days to fix" uses marked_complete only.
-// Only a short title, status, priority and dates leave this file: no tenant
-// names, phones, emails or long descriptions.
+// Only a short title, status, priority, dates and the vendor's name leave this
+// file: no tenant names, phones, emails, estimates or long descriptions.
 
 import { looseKey, samePlace, streetKey, type Place } from './address';
 
 export interface PmCreds { clientId: string; clientSecret: string; multitenantId: string }
-export interface Meld { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean }
+export interface Meld { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean;
+  /** The vendor who accepted it, when there is exactly one. */
+  vendor?: string | null;
+  /** The next booked visit (open requests only), as a day in Texas. */
+  visit?: string | null;
+}
 /** `multi`: a building with several units (its units' requests are its own). */
 export type MeldReader = (home: Place, multi?: boolean) => Promise<Meld[] | null>;
 
@@ -22,16 +27,36 @@ const DONE = /complete/i;
 const short = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '');
 const dayOf = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 
-export function slimMeld(raw: Record<string, unknown>): Meld | null {
+const objects = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : []);
+export const texasDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+/** The one vendor who said yes and is still on it. */
+function vendorOf(raw: Record<string, unknown>): string | null {
+  const names = objects(raw.vendor_assignment_requests).filter((r) => r.accepted && !r.rejected && !r.canceled)
+    .map((r) => short((r.vendor as Record<string, unknown> | null)?.name, 60)).filter(Boolean);
+  return new Set(names).size === 1 ? names[0] : null;
+}
+function visitOf(raw: Record<string, unknown>, now: number): string | null {
+  const today = texasDay(now);
+  const days = objects(raw.vendorappointment).flatMap((a) => {
+    const start = ((a.availability_segment as Record<string, unknown> | null)?.event as Record<string, unknown> | null)?.dtstart;
+    if (typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start)) return [start]; // a day without an hour
+    const at = typeof start === 'string' ? Date.parse(start) : NaN;
+    return Number.isFinite(at) ? [texasDay(at)] : [];
+  });
+  return days.filter((d) => d >= today).sort()[0] ?? null;
+}
+
+export function slimMeld(raw: Record<string, unknown>, now = Date.now()): Meld | null {
   const status = short(raw.status, 40);
   if (!status || CANCELLED.test(status)) return null;
   const closed = dayOf(raw.marked_complete);
+  const open = !closed && !DONE.test(status);
   return {
     ref: short(raw.reference_id, 20) || null,
     title: short(raw.brief_description, 90) || 'Maintenance request',
     status, priority: short(raw.priority, 20) || null,
     opened: dayOf(raw.created), closed,
-    open: !closed && !DONE.test(status),
+    open, vendor: vendorOf(raw), visit: open ? visitOf(raw, now) : null,
   };
 }
 
@@ -92,7 +117,7 @@ export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: ty
     const melds: Meld[] = [];
     for (const id of ids.slice(0, 6)) {
       for (const raw of await all(c, 'meld/', { property: id, order_by: '-created', limit: '100' }, 5)) {
-        const m = slimMeld(raw);
+        const m = slimMeld(raw, now());
         if (m && (!m.opened || m.opened >= yearAgo)) melds.push(m);
       }
     }

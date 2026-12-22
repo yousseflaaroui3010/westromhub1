@@ -4,8 +4,8 @@ import type { Portfolio } from '../data';
 import { DEMO_STORY } from '../story';
 import { floorName, floorOf, storyFor } from './homeStory';
 import { clock, daysFrom, fmtDate, money } from '../ui';
-import { totals, type BookMonth } from './book';
-import { inProtestSeason } from '../../lib/resources';
+import { payoutChange, totals, type BookMonth } from './book';
+import { inProtestSeason, protestDay } from '../../lib/resources';
 
 export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'resources' | 'access'
   | 'team'
@@ -44,6 +44,7 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
   const turning = p.homes.find((h) => ['moveout', 'ready', 'market', 'movein'].includes(floorOf(h, today)));
   const last = book.at(-1);
   const paid = last ? totals(last.lines).paidCents : 0;
+  const lower = payoutChange(book, book.length - 1, today.toISOString().slice(0, 10));
   const openFixes = (p.care?.melds.filter((m) => m.open).length ?? 0) + p.homes.flatMap((h) => h.workOrders).filter((w) => w.state !== 'done').length;
   const fresh = p.feed.filter((f) => f.isNew);
   const papers = p.homes.reduce((n, h) => n + (h.files?.filter((f) => f.date).length ?? 0), 0);
@@ -52,6 +53,7 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
   const turnStory = turning ? storyFor(turning, today, !!p.real, { melds: p.care?.meldsSetUp ? p.care.melds : undefined }) : null;
   // Resources: tax and insurance help for every owner. In protest season (Jan 1 to May 15) it says so, once a season.
   const season = inProtestSeason(today);
+  const lastDay = `May ${protestDay(today.getFullYear())}`;
   const storyDay = turnStory?.turnoverStarted ? Math.max(1, Math.round((today.getTime() - new Date(turnStory.turnoverStarted).getTime()) / 86_400_000)) : null;
 
   const all: (Station & { perm: string; show: boolean })[] = [
@@ -67,7 +69,7 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
       key: 'money', perm: 'money:view', show: book.length > 0, name: 'Money', hue: HUES.money,
       status: paid ? `${money(paid)} paid` : 'Statements',
       news: last ? 1 : 0, newsKey: `money-${last?.month ?? ''}`,
-      nudge: last && paid ? `Your ${fmtDate(last.month, { month: 'long' })} statement is in: ${money(paid)} paid to you.` : undefined,
+      nudge: last && paid ? `Your ${fmtDate(last.month, { month: 'long' })} statement is in: ${money(paid)} paid to you${lower && lower.diffCents <= -100 ? `, ${money(-lower.diffCents)} less than ${fmtDate(lower.before.month, { month: 'long' })}${lower.running ? ' so far' : ''}. See why` : ''}.` : undefined,
     },
     { key: 'repairs', perm: 'homes:view', show: true, name: 'Repairs', hue: HUES.repairs, status: openFixes ? `${openFixes} in progress` : 'All done', news: openFixes, newsKey: `repairs-${openFixes}` },
     {
@@ -80,9 +82,9 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
     { key: 'team', perm: '*', show: true, name: 'Who to ask', status: 'Write to a person', news: 0, newsKey: '', hue: HUES.team },
     {
       key: 'resources', perm: '*', show: true, name: 'Resources', hue: HUES.resources,
-      status: season ? 'Protest by May 15' : 'Taxes & insurance',
+      status: season ? `Protest by ${lastDay}` : 'Taxes & insurance',
       news: season ? 1 : 0, newsKey: season ? `resources-protest-${today.getFullYear()}` : '',
-      nudge: season ? 'Protest season: check your appraisal notice, and protest by May 15 if the value is too high.' : undefined,
+      nudge: season ? `Protest season: check your appraisal notice, and protest by ${lastDay} if the value is too high.` : undefined,
     },
     { key: 'access', perm: 'members:view', show: true, name: 'Who has access', hue: HUES.access, status: members === null ? 'Owners and helpers' : `${members} ${members === 1 ? 'person' : 'people'}`, news: 0, newsKey: '' },
   ];

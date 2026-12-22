@@ -219,7 +219,12 @@ stays a demo with invented data and no server calls.
   `rentvine_api_key` / `rentvine_api_secret`), one request at a time, 0.8 s
   apart. Shared lists (portfolios, owners, properties, units, active leases)
   are kept 6 hours in `portal_cache` and refreshed in the background (owners
-  sign in against them); one portfolio is kept 24 hours in `portal_snapshot`.
+  sign in against them); one portfolio is kept 24 hours in `portal_snapshot`,
+  or 55 minutes while one of its homes is empty or changing tenants. That hourly
+  read asks only for leases changed since the last one and for the listings
+  (four requests, shared by every portfolio), then for that portfolio. It runs
+  when someone opens the page, in one API copy only; after a failed read the
+  saved page serves for 10 minutes before the next try.
   Staff can force a re-read. Photos only from `https://cdn.rentvine.com/`, only
   for a home in the person's portfolio; documents and statements only by an id
   in that portfolio's snapshot.
@@ -240,9 +245,22 @@ shows months, the year's totals, bills paid and recent payouts to people with
 `money:view` on that portfolio only. Maintenance requests come from PropertyMeld
 (read only; OAuth client credentials in `PROPERTYMELD_CLIENT_ID`,
 `PROPERTYMELD_CLIENT_SECRET`, `PROPERTYMELD_MULTITENANT_ID` (or `PM_CLIENT_ID`,
-`PM_CLIENT_SECRET`, `PM_MULTITENANT_ID`) or the matching app_secret rows). Only a request's short title, status, priority and dates are
-kept: no tenant names, phones, emails or long descriptions. Without the keys the
+`PM_CLIENT_SECRET`, `PM_MULTITENANT_ID`) or the matching app_secret rows). Only a request's short title, status, priority, dates, the vendor who
+accepted it and the next booked visit are kept: no estimates, no tenant names, phones, emails or long descriptions. Without the keys the
 Care chapter shows Rentvine's paid repairs only.
+
+**What a line of money is called (2026-12-22).** Rentvine posts Westrom's own
+charges as bills. `ledger.ts` tells them apart by Rentvine's wording: "Management
+Fee", "Lease Fee" and "Lease Renewal" are Westrom's fees; "... for 12/2026" (late,
+benefit, pet, returned payment, notice) is a fee the tenant paid that goes on to
+Westrom; the rest are repairs and bills. If staff change those wordings in
+Rentvine, change them there too, or a fee shows as a repair.
+
+**County values and nearby rents.** A home in Tarrant County shows the county's
+value from the public property file (`county.ts`), only when the file leaves no
+doubt which home it is; the county's owner name never reaches the page. An empty
+home shows what at least three of our homes nearby rent for: rent, size and
+bedrooms, never which homes.
 
 **Street pictures (Google Street View).** For a home with no listing picture in
 Rentvine, the API asks Google's Street View Static API for the picture of the

@@ -28,7 +28,7 @@ describe('statement explainer lines', () => {
 
   it("speaks the owner's words and never shows the tenant's name", () => {
     expect(nov.entries.map((e) => e.label)).toEqual([
-      'Rent collected', "Westrom's management fee", 'Leaking kitchen faucet', 'Invoice paid', 'Paid to you',
+      'Paid by your tenant', "Westrom's management fee", 'Leaking kitchen faucet', 'Invoice paid', 'Paid to you',
     ]);
     expect(JSON.stringify(nov)).not.toMatch(/Jordan|Price/);
   });

@@ -8,10 +8,11 @@ import { MapShell } from '../map/MapShell';
 import { HUES, type Station, type StationKey } from '../map/stations';
 import { money } from '../ui';
 import {
-  ANSWERS, DEMO_TEAM, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askSaid, at, callWords, compare, firstVisit, firstYear, keepEmail, labelSpot, month, myEmail, officeOf, openedBy, personFor, personOf, plan, priceName, record, whenSettled,
-  type Answer, type AskSaid, type Lead, type LeadHome, type Paper, type Nearby, type Person, type Source, type Speed, type Topic, type Who,
+  ANSWERS, DEMO_TEAM, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askSaid, at, callWords, compare, firstVisit, firstYear, keepEmail, month, myEmail, officeOf, openedBy, personFor, personOf, plan, priceName, record, whenSettled,
+  type Answer, type AskSaid, type Lead, type LeadHome, type Paper, type Person, type Source, type Speed, type Topic, type Who,
 } from './lead';
 import { Face } from '../map/Face';
+import { NearRents } from '../NearRents';
 import './lead.css';
 
 const street = (h: LeadHome) => h.home.address;
@@ -243,76 +244,13 @@ function RentStop({ h, t, onT, log, team }: { h: LeadHome; t: number; onT: (t: n
         {' '}These are our estimates, before our fees.
       </p>
       <JonSays team={team} />
-      {h.nearby.length >= 3 && <Near h={h} pick={pick} />}
+      {h.nearby.length >= 3 && <NearRents near={h.nearby} mine={{ sqft: h.home.sqft, days: pick.days, rentCents: pick.rentCents }} also={[h.fast.rentCents, h.wait.rentCents]} />}
       <div className="lx-slide">
         <label htmlFor="lx-price">Try a price in between</label>
         <input id="lx-price" type="range" min={0} max={1} step={0.05} value={t} onChange={(e) => onT(Number(e.target.value))} aria-valuetext={`${money(pick.rentCents)}, about ${pick.days} days`} />
         <output htmlFor="lx-price"><b>{money(pick.rentCents)}</b> in about {pick.days} days</output>
       </div>
     </section>
-  );
-}
-
-const W = 640, H = 270, PAD = { l: 78, r: 20, t: 22, b: 38 };
-const sqft = (n: number | null) => (n ? `${n.toLocaleString()} sq ft` : 'Not known');
-
-/** Homes we look after nearby, by size (or by days, which only the demo knows) and rent. Never which homes. */
-function Near({ h, pick }: { h: LeadHome; pick: Speed }) {
-  const [over, setOver] = useState<number | null>(null);
-  const byDays = h.nearby.every((n) => n.days !== undefined);
-  const across = (n: Nearby) => (byDays ? n.days! : n.sqft);
-  // A home whose size we do not know is in the list, not at a made-up place in the picture.
-  const dots = h.nearby.filter((n) => across(n));
-  const mine = byDays ? pick.days : h.home.sqft;
-  const rows = [...h.nearby].sort((a, b) => a.rentCents - b.rentCents);
-  const title = byDays ? `${h.nearby.length} homes we look after near you, and how fast they rented` : `What ${h.nearby.length} homes we look after near you rent for`;
-
-  const rents = [...h.nearby.map((n) => n.rentCents), h.fast.rentCents, h.wait.rentCents];
-  const least = Math.min(...rents), most = Math.max(...rents);
-  const step = [10_000, 20_000, 50_000, 100_000, 200_000].find((s) => (most - least) / s <= 5) ?? 500_000;
-  const lo = Math.floor(least / step) * step, hi = Math.max(lo + step, Math.ceil(most / step) * step);
-  const sizes = [...dots.map((n) => across(n)!), ...(mine ? [mine] : [])];
-  const span = byDays ? [0, 50] : [Math.min(...sizes) - 50, Math.max(...sizes) + 50];
-  const every = byDays ? 10 : [100, 200, 500, 1000, 2000].find((s) => Math.ceil(span[1] / s) - Math.floor(span[0] / s) <= 3) ?? 5000;
-  const x0 = Math.floor(span[0] / every) * every, x1 = Math.ceil(span[1] / every) * every;
-  const x = (v: number) => PAD.l + ((v - x0) / (x1 - x0)) * (W - PAD.l - PAD.r);
-  const y = (v: number) => H - PAD.b - ((v - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
-  const marks = Array.from({ length: Math.round((x1 - x0) / every) + 1 }, (_, i) => x0 + i * every);
-  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
-  const o = over === null ? null : dots[over];
-  // With no size for their home it is a line; its name goes where no other home is.
-  const me = { x: mine ? x(mine) : (PAD.l + W - PAD.r) / 2, y: y(pick.rentCents) }, reach = (W - PAD.r - PAD.l) / 2;
-  const spot = labelSpot(me, dots.map((n) => ({ x: x(across(n)!), y: y(n.rentCents) })), { l: PAD.l, r: W - PAD.r, t: 0, b: H - PAD.b },
-    mine ? undefined : [-14, 26].flatMap((dy) => [{ dx: -reach, dy, anchor: 'start' }, { dx: reach, dy, anchor: 'end' }, { dx: 0, dy, anchor: 'middle' }] as const));
-  const drawn = dots.length >= 3;
-  return (
-    <figure className="lx-chart">
-      <figcaption><b>{title}</b></figcaption>
-      {drawn && (
-        <div className="lx-plot">
-          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${title}. From ${money(least)} to ${money(most)} a month. Yours: ${money(pick.rentCents)}. The list below has each one.`}>
-            {ticks.map((r) => <g key={r}><path d={`M${PAD.l} ${y(r)}H${W - PAD.r}`} className="lx-grid" /><text x={PAD.l - 10} y={y(r) + 4} textAnchor="end">{money(r)}</text></g>)}
-            {marks.map((d, i) => <text key={d} x={x(d)} y={H - 14} textAnchor={i === marks.length - 1 ? 'end' : 'middle'}>{byDays ? (d === 0 ? 'Day 0' : d) : i === marks.length - 1 ? sqft(d) : d.toLocaleString()}</text>)}
-            {!mine && <path d={`M${PAD.l} ${y(pick.rentCents)}H${W - PAD.r}`} className="lx-youline" />}
-            {dots.map((n, i) => (
-              <g key={i} onPointerEnter={() => setOver(i)} onPointerLeave={() => setOver(null)}>
-                <circle cx={x(across(n)!)} cy={y(n.rentCents)} r={18} fill="transparent" />
-                <circle cx={x(across(n)!)} cy={y(n.rentCents)} r={over === i ? 8 : 6} className="lx-dot" />
-              </g>
-            ))}
-            <g className="lx-you" style={{ transform: `translate(${me.x}px, ${me.y}px)` }}>
-              {mine && <circle r={11} />}
-              <text x={spot.dx} y={spot.dy} textAnchor={spot.anchor}>Your home</text>
-            </g>
-          </svg>
-          {o && <span className="lx-tip" style={{ left: `${Math.min(74, Math.max(26, (x(across(o)!) / W) * 100))}%`, top: `${(y(o.rentCents) / H) * 100}%` }}><b>{money(o.rentCents)}</b> {[o.sqft && sqft(o.sqft), o.beds && beds(o.beds), byDays && `${o.days} days`].filter(Boolean).join(', ')}</span>}
-        </div>
-      )}
-      <details open={!drawn || undefined}><summary>See the list</summary>
-        <table className="lx-table"><thead><tr><th scope="col">Size</th><th scope="col">Bedrooms</th>{byDays && <th scope="col">Days</th>}<th scope="col">Rent</th></tr></thead>
-          <tbody>{rows.map((n, i) => <tr key={i}><td>{sqft(n.sqft)}</td><td>{n.beds ?? 'Not known'}</td>{byDays && <td>{n.days}</td>}<td>{money(n.rentCents)}</td></tr>)}</tbody></table>
-      </details>
-    </figure>
   );
 }
 

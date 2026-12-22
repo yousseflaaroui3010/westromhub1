@@ -29,6 +29,9 @@ describe('October 2026, kept in both systems', () => {
     const nov = { month: '2026-11', entries: [rv('2026-11-03', 'rent', 1, '1')] };
     const oct = { month: '2026-10', entries: [] };
     expect(joinMonths([oct, nov], [{ month: '2026-11', entries: [pw('2026-11-03', 'rent', 1, 'PW-9')] }])).toEqual([oct, nov]);
+    // Rentvine opened with a carried balance: October had a Propertyware half that is not here.
+    const opened = { month: '2026-10', entries: [rv('2026-10-13', 'carried', 35000, '3')] };
+    expect(joinMonths([opened, nov], [])).toEqual([{ ...opened, partial: true }, nov]);
     expect(joinMonths([oct, nov], [], true)).toEqual([{ ...oct, partial: true }, nov]);
   });
 

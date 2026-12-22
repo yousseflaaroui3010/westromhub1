@@ -39,7 +39,8 @@ export function joinMonths(rentvine: ExplainedMonth[], propertyware: ExplainedMo
   return rentvine.map((m) => {
     if (m.month > LAST_PROPERTYWARE_MONTH) return m;
     const pw = older.get(m.month);
-    if (!pw?.entries.length) return failed || pw?.partial ? { ...m, partial: true } : m;
+    // Rentvine opened October with a balance carried over: the month had a Propertyware half, and it is not here.
+    if (!pw?.entries.length) return failed || pw?.partial || m.entries.some((e) => e.kind === 'carried') ? { ...m, partial: true } : m;
     return { month: m.month, entries: joinEntries(pw.entries, m.entries), ...(pw.partial ? { partial: true } : {}) };
   });
 }

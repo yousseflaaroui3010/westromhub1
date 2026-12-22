@@ -1,5 +1,6 @@
 import type { Home } from '../data';
 import type { AskTopic } from '../map/TeamArea';
+import type { Nearby } from '../near';
 
 /*
  * A lead's page: what a home would rent for,
@@ -18,8 +19,6 @@ import type { AskTopic } from '../map/TeamArea';
 const $ = (n: number) => Math.round(n * 100);
 
 export interface Speed { rentCents: number; days: number }
-/** A home we look after nearby: never which one. `days` is known in the demo only: Rentvine cannot say how long a home took to rent. */
-export interface Nearby { days?: number; sqft: number | null; beds: number | null; rentCents: number }
 /** Null: not known, so not shown. */
 export interface LeadHome { home: Home; ownedSince: number | null; countyValueCents: number | null; stories: number | null; pool: boolean | null; fast: Speed; wait: Speed; nearby: Nearby[]; /** The street picture, when there may be one. */ photo?: string }
 export interface Lead { key: string; name: string; first: string; homes: LeadHome[] }
@@ -181,25 +180,6 @@ export function askSaid(r: { state: string; to: string; test?: boolean }, there:
   const answer = `The answer comes to ${there ?? 'your email'}.`;
   return done ? { done, head: `Sent to ${r.to}${it}.`, text: answer, call: false }
     : { done, head: `Saved for ${r.to}${it}.`, text: `The email is slow right now. We keep trying. ${answer} If it cannot wait, call`, call: true };
-}
-
-/* ---------------- The label on the rent chart ---------------- */
-
-export interface Spot { dx: number; dy: number; anchor: 'start' | 'middle' | 'end' }
-/** Beside the dot, then above and below it. */
-const SPOTS: Spot[] = [
-  { dx: 20, dy: -14, anchor: 'start' }, { dx: -20, dy: -14, anchor: 'end' }, { dx: 20, dy: 30, anchor: 'start' }, { dx: -20, dy: 30, anchor: 'end' },
-  { dx: 0, dy: -26, anchor: 'middle' }, { dx: 0, dy: 42, anchor: 'middle' }, { dx: 22, dy: 8, anchor: 'start' }, { dx: -22, dy: 8, anchor: 'end' },
-];
-/** The first place for "Your home" where it covers no other home and stays in the picture. Sized for the phone, where the words are biggest. */
-export function labelSpot(me: { x: number; y: number }, dots: { x: number; y: number }[], frame: { l: number; r: number; t: number; b: number }, spots = SPOTS): Spot {
-  const wide = 118, up = 20, down = 6, room = 9;
-  const covered = (s: Spot) => {
-    const x0 = me.x + s.dx - (s.anchor === 'end' ? wide : s.anchor === 'middle' ? wide / 2 : 0), y = me.y + s.dy;
-    if (x0 < frame.l || x0 + wide > frame.r || y - up < frame.t || y + down > frame.b) return 100;
-    return dots.filter((d) => d.x > x0 - room && d.x < x0 + wide + room && d.y > y - up - room && d.y < y + down + room).length;
-  };
-  return spots.reduce((best, s) => (covered(s) < covered(best) ? s : best));
 }
 
 /* ---------------- The answers ---------------- */

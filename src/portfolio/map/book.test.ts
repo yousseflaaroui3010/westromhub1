@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PORTFOLIOS, type Entry } from '../data';
 import { TODAY, clock, daysFrom } from '../ui';
-import { FEE_RATE, HANDOVER, addsUp, bookFor, demoBook, feeShare, fromExplained, totals } from './book';
+import { FEE_RATE, HANDOVER, addsUp, bookFor, demoBook, feeShare, fromExplained, payoutChange, totals, type BookMonth } from './book';
 
 const owners = PORTFOLIOS.filter((p) => p.stage === 'owner');
 
@@ -12,7 +12,7 @@ describe('the money book', () => {
     for (const m of book) {
       expect(addsUp(m)).toBe('yes');
       const t = totals(m.lines);
-      expect(t.paidCents).toBe(t.inCents - t.feeCents - t.repairCents);
+      expect(t.paidCents).toBe(t.inCents - t.feeCents - t.passedCents - t.repairCents);
     }
   });
 
@@ -94,7 +94,7 @@ describe('the money book', () => {
   it('counts each kind as what it is', () => {
     const m = month(line('rent', 1, 200000), line('owner in', 1, 5000), line('fee', -1, 20000), line('bill', -1, 30000), line('bill', 1, 10000),
       line('deposit', -1, 7000), line('paid', -1, 90000), line('paid', 1, 90000), line('paid', -1, 80000), line('carried', 1, 35000));
-    expect(totals(m.lines)).toEqual({ inCents: 205000, feeCents: 20000, repairCents: 20000, depositCents: 7000, paidCents: 80000, netCents: 78000 });
+    expect(totals(m.lines)).toEqual({ inCents: 205000, feeCents: 20000, passedCents: 0, repairCents: 20000, depositCents: 7000, paidCents: 80000, netCents: 78000 });
     expect(m.lines.find((l) => l.kind === 'added')).toBeTruthy(); // money the owner added is not rent
   });
 
@@ -124,5 +124,90 @@ describe('the sample a possible client sees', () => {
     expect(sample.map((m) => totals(m.lines).paidCents)).toEqual(plain.map((m) => totals(m.lines).paidCents));
     expect(sample.every((m) => m.sources.join() === 'Sample')).toBe(true);
     expect(JSON.stringify(sample)).not.toMatch(/propertyware|rentvine|PW-/i);
+  });
+});
+
+describe('why the payout changed', () => {
+  type L = BookMonth['lines'][number];
+  const line = (date: string, kind: L['kind'], cents: number, x: Partial<L> = {}): L =>
+    ({ id: `${date}${kind}${cents}${x.home ?? ''}`, date, kind, sign: ['rent', 'late fee', 'added'].includes(kind) ? 1 : -1, cents, home: null, label: kind, source: 'Rentvine', ref: '1', docs: [], trail: [], ...x });
+  const bookOf = (lines: L[], partial: string[] = []): BookMonth[] => [...new Set(lines.map((l) => l.date.slice(0, 7)))].sort()
+    .map((m) => ({ month: m, sources: ['Rentvine'], openingCents: null, closingCents: null, lines: lines.filter((l) => l.date.startsWith(m)), partial: partial.includes(m) || undefined }));
+  const rent = (date: string, c = 200_000, home = 'A St') => line(date, 'rent', c, { home });
+  const fee = (date: string, c = 20_000) => line(date, 'fee', c, { label: "Westrom's management fee" });
+  const pay = (date: string, c: number) => line(date, 'payout', c);
+  /** Three quiet months, each: rent on the 3rd, fee and payout on the 10th. */
+  const quiet = (...months: string[]) => months.flatMap((m) => [rent(`${m}-03`), fee(`${m}-10`), pay(`${m}-10`, 180_000)]);
+  const TODAY_ = '2027-02-05';
+  const sums = (c: NonNullable<ReturnType<typeof payoutChange>>) => expect(c.beforeCents + c.steps.reduce((a, s) => a + s.cents, 0)).toBe(c.nowCents);
+
+  it('every step adds up to the difference, to the cent, in every month of the demo', () => {
+    let told = 0;
+    for (const p of owners) {
+      const book = demoBook(p);
+      book.forEach((_, i) => { const c = payoutChange(book, i); if (c) { told++; sums(c); expect(c.steps.some((s) => s.key === 'held')).toBe(false); } }); // the demo keeps nothing back
+    }
+    expect(told).toBeGreaterThan(18);
+  });
+
+  it('a bill paid after payday explains the next payout, not the one before it', () => {
+    const lines = [...quiet('2026-10', '2026-11'), line('2026-11-20', 'repair', 50_000, { label: 'Plumber', home: 'A St' }), rent('2026-12-03'), fee('2026-12-10'), pay('2026-12-10', 130_000)];
+    const c = payoutChange(bookOf(lines), 2, TODAY_)!;
+    expect(c.steps).toEqual([{ key: 'repair', cents: -50_000, why: 'Plumber, A St' }]);
+    // And one that came after December's payday does not explain December.
+    const late = payoutChange(bookOf([...quiet('2026-10', '2026-11'), rent('2026-12-03', 195_000), fee('2026-12-10'), pay('2026-12-10', 175_000), line('2026-12-18', 'repair', 50_000, { label: 'Plumber' })]), 2, '2026-12-22')!;
+    expect(late.steps).toEqual([{ key: 'tenants', cents: -5_000, why: 'A St' }]);
+    expect(late.running).toBe(true);
+  });
+
+  it('names the bill that is new, not the one paid every month; and a refund as a refund', () => {
+    const lawn = (m: string) => line(`${m}-05`, 'repair', 15_000, { label: 'Lawn care', home: 'A St' });
+    const base = [...quiet('2026-10'), rent('2026-11-03'), fee('2026-11-10'), lawn('2026-11'), pay('2026-11-10', 165_000)];
+    const c = payoutChange(bookOf([...base, rent('2026-12-03'), fee('2026-12-10'), lawn('2026-12'), line('2026-12-06', 'repair', 10_000, { label: 'Plumber' }), pay('2026-12-10', 155_000)]), 2, TODAY_)!;
+    expect(c.steps).toEqual([{ key: 'repair', cents: -10_000, why: 'Plumber' }]);
+    const refund = [...quiet('2026-10'), rent('2026-11-03'), fee('2026-11-10'), line('2026-11-06', 'repair', 50_000, { sign: 1, label: 'Water heater' }), pay('2026-11-10', 230_000), ...quiet('2026-12')];
+    expect(payoutChange(bookOf(refund), 2, TODAY_)!.steps).toEqual([{ key: 'repair', cents: -50_000, why: 'Water heater', refund: true }]);
+  });
+
+  it('counts the paydays: two in one month', () => {
+    const lines = [...quiet('2026-10', '2026-11'), rent('2026-12-01'), fee('2026-12-01'), pay('2026-12-01', 180_000), rent('2026-12-28'), fee('2026-12-30'), pay('2026-12-30', 180_000), rent('2027-01-03'), fee('2027-01-30'), pay('2027-01-30', 180_000)];
+    const c = payoutChange(bookOf(lines), 3, TODAY_)!;
+    expect([c.diffCents, c.paydays]).toEqual([-180_000, [2, 1]]);
+    // Two owners paid on the same days are one payday.
+    const split = quiet('2026-10', '2026-11', '2026-12').flatMap((l) => (l.kind === 'payout' ? [{ ...l, cents: 90_000 }, { ...l, id: `${l.id}b`, cents: 90_000, date: l.date.replace('-10', '-12') }] : [l]));
+    expect(payoutChange(bookOf(split), 2, TODAY_)!.paydays).toEqual([1, 1]);
+  });
+
+  it('says a lease fee is a lease fee, and takes the share on rent alone', () => {
+    const tenant = [rent('2026-12-03', 207_535), fee('2026-12-10', 18_000), line('2026-12-10', 'passed', 22_940, { label: 'Late Fees' }), line('2026-12-10', 'passed', 4_595, { label: 'Resident Benefit Fees' })];
+    expect(feeShare(tenant)).toBe(10); // 180.00 of 1,800.00 rent, not of the 2,075.35 the tenant paid
+    const c = payoutChange(bookOf([...quiet('2026-10', '2026-11'), rent('2026-12-03'), fee('2026-12-10'), line('2026-12-10', 'fee', 135_000, { label: "Westrom's fee for the new lease", home: 'A St' }), pay('2026-12-10', 45_000)]), 2, TODAY_)!;
+    expect(c.steps).toEqual([{ key: 'fee', cents: -135_000, why: "Westrom's fee for the new lease, A St" }]);
+  });
+
+  it('names the home without rent, and a move-in without its deposit twice', () => {
+    const two = (m: string) => [rent(`${m}-03`), rent(`${m}-03`, 150_000, 'B St'), pay(`${m}-10`, 350_000)];
+    const c = payoutChange(bookOf([...two('2026-10'), ...two('2026-11'), rent('2026-12-03'), pay('2026-12-10', 200_000)]), 2, TODAY_)!;
+    expect(c.steps).toEqual([{ key: 'tenants', cents: -150_000, why: 'No rent from B St by the payout' }]);
+    const moveIn = line('2026-11-04', 'rent', 400_000, { home: 'A St', label: 'Move-in payment (deposit and first rent)' });
+    const d = payoutChange(bookOf([...quiet('2026-10'), moveIn, line('2026-11-05', 'deposit', 200_000), fee('2026-11-10'), pay('2026-11-10', 180_000), rent('2026-12-03', 190_000), fee('2026-12-10'), pay('2026-12-10', 170_000)]), 2, TODAY_)!;
+    expect(d.steps.map((s) => [s.key, s.cents])).toEqual([['tenants', -10_000]]);
+  });
+
+  it('after the change of systems, compares Rentvine payouts only, and says what the first one also held', () => {
+    const pw = [{ ...rent('2026-10-02'), source: 'Propertyware' as const }, { ...pay('2026-10-10', 170_000), source: 'Propertyware' as const }];
+    const rv = [line('2026-10-13', 'carried', 35_000, { sign: 1 }), rent('2026-11-03'), fee('2026-11-10'), pay('2026-11-10', 200_000), rent('2026-12-03'), fee('2026-12-10'), pay('2026-12-10', 180_000)];
+    const book = bookOf([...pw, ...rv], ['2026-10']);
+    const c = payoutChange(book, 2, '2026-12-22')!;
+    expect(c.steps).toEqual([{ key: 'switch', cents: -20_000, why: null }]);
+    expect(payoutChange(book, 1, '2026-12-22')).toBeNull(); // October's fees are missing
+    expect(payoutChange(book, 2, '2027-11-22')).toBeNull(); // the first payout's beginning has left the 12 months
+  });
+
+  it('says nothing when it cannot know: a gap, or no payout yet', () => {
+    expect(payoutChange(bookOf([...quiet('2026-10', '2026-11'), rent('2026-12-03')]), 2, TODAY_)).toBeNull();
+    expect(payoutChange(bookOf(quiet('2026-09', '2026-11')), 1, TODAY_)).toBeNull();
+    expect(payoutChange(bookOf(quiet('2026-10')), 0, TODAY_)).toBeNull();
+    expect(payoutChange(bookOf(quiet('2026-10', '2026-11')), 1, null)).toBeNull(); // the first payout's beginning is not known
   });
 });

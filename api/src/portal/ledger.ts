@@ -19,10 +19,25 @@ export const MONEY: Record<number, [1 | -1, Kind]> = {
   16: [-1, 'paid'], 17: [1, 'paid'],
   19: [-1, 'deposit'], 20: [-1, 'deposit'], 21: [1, 'deposit'],
 };
-/** `carried`: a balance brought over from Propertyware at the switch. It is not new money, so it is shown and never counted. */
-export type Kind = 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'paid' | 'deposit' | 'carried';
+/**
+ * `passed`: a fee the tenant paid with the rent (late, benefit, pet, returned payment), which goes on to Westrom.
+ * `carried`: a balance brought over from Propertyware at the switch. It is not new money, so it is shown and never counted.
+ */
+export type Kind = 'rent' | 'owner in' | 'other' | 'bill' | 'fee' | 'passed' | 'paid' | 'deposit' | 'carried';
 /** A bill on the management fee account is Westrom's fee, not a bill (owner, 2026-11-12). */
 const MANAGEMENT_FEE = /management\s+fee|mgmt\.?\s+fee/i;
+/**
+ * Westrom's own fees for a new lease or a renewal, posted as bills ("Lease Fee", "Lease Renewal Fee", "Lease Renewal
+ * 12/31/26"). The whole text must match: "Renewal of city rental permit" is the owner's own bill.
+ */
+const LEASE_FEE = /^(new\s+)?(lease|leasing)\s+fee$/i;
+const RENEWAL_FEE = /^lease\s+renewal(\s+fee)?(\s+\d{1,2}\/\d{1,2}\/\d{2,4})?$|^renewal\s+fee$/i;
+/**
+ * Fees tenants pay that Rentvine's monthly fee run takes for Westrom: "Late Fees for 12/2026". Checked in the ledger
+ * on 2026-12-22: each was first paid by the tenant with the rent, to the cent. Only the names known to be tenants'
+ * fees: anything else that ends in a month ("HOA dues for 12/2026") stays a bill.
+ */
+const PASSED = /^(late fees?|resident benefits? (?:fees?|package)|pet (?:assurance )?fees?|nsf fees?|ntv|fines?|renewal admin fees?|tenant lease change fees?)\s+for\s+\d{1,2}\/\d{4}$/i;
 /** Rentvine's words for what it opened with on October 13, 2026 ("Balance Forward-Portfolio Balance"). */
 const CARRIED = /balance\s*forward/i;
 /** A new tenant's first payment is one receipt: the deposit with the first rent. */
@@ -49,7 +64,9 @@ export function parseTx(row: Obj): (Tx & { portfolioId: string }) | null {
 export function kindOf(t: Tx): { sign: 1 | -1; kind: Kind } {
   const [sign, kind] = MONEY[t.typeId];
   if (CARRIED.test(t.description ?? '')) return { sign, kind: 'carried' };
-  return { sign, kind: kind === 'bill' && MANAGEMENT_FEE.test(t.description ?? '') ? 'fee' : kind };
+  if (kind !== 'bill') return { sign, kind };
+  const d = (t.description ?? '').trim();
+  return { sign, kind: MANAGEMENT_FEE.test(d) || LEASE_FEE.test(d) || RENEWAL_FEE.test(d) ? 'fee' : PASSED.test(d) ? 'passed' : 'bill' };
 }
 
 // Rentvine's generic bill labels say nothing to an owner: shown as "Invoice paid".
@@ -66,10 +83,15 @@ export interface ExplainedMonth { month: string; entries: Entry[]; partial?: boo
  */
 function entryLabel(t: Tx, kind: Kind, sign: 1 | -1): string {
   if (kind === 'carried') return 'Balance carried over from Propertyware';
-  if (kind === 'rent') return sign < 0 ? 'Rent returned' : MOVE_IN.test(t.description ?? '') ? 'Move-in payment (deposit and first rent)' : 'Rent collected';
+  if (kind === 'rent') return sign < 0 ? 'Rent returned' : MOVE_IN.test(t.description ?? '') ? 'Move-in payment (deposit and first rent)' : 'Paid by your tenant';
   if (kind === 'other') return sign > 0 ? 'Other tenant charges collected' : 'Other charges returned';
   if (kind === 'owner in') return sign > 0 ? 'Money you added' : 'Money returned to you';
-  if (kind === 'fee') return "Westrom's management fee";
+  if (kind === 'fee') {
+    const d = (t.description ?? '').trim();
+    return t.typeId === 9 ? 'Bank fee' : LEASE_FEE.test(d) ? "Westrom's fee for the new lease" : RENEWAL_FEE.test(d) ? "Westrom's lease renewal fee" : "Westrom's management fee";
+  }
+  // "NTV": notice to vacate, the fee for the notice a late tenant gets.
+  if (kind === 'passed') return ((t.description ?? '').trim().match(PASSED)?.[1] ?? 'Tenant fee').replace(/^NTV$/i, 'Notice fee');
   if (kind === 'paid') return sign < 0 ? 'Paid to you' : 'Payment to you reversed';
   if (kind === 'deposit') return 'Tenant deposit';
   return billLabel(t.description);
@@ -82,7 +104,7 @@ export interface LedgerSummary {
   /** Every line of each month, for the statement explainer (same 12 months). */
   explained: ExplainedMonth[];
   /** Bills paid for the homes (repairs, services), newest first. */
-  bills: { date: string; home: string | null; homeId: string | null; description: string | null; amountCents: number }[];
+  bills: { date: string; home: string | null; homeId: string | null; description: string | null; amountCents: number; billId?: string | null; /** Given back. */ refund?: boolean }[];
   lastPaid: string | null;
 }
 
@@ -90,7 +112,7 @@ export interface LedgerSummary {
 export function monthFigures(m: ExplainedMonth): MoneyMonth {
   const net = (kind: Kind) => m.entries.filter((e) => e.kind === kind).reduce((s, e) => s + e.sign * e.amountCents, 0);
   const cost = (kind: Kind) => { const n = -net(kind); return n === 0 ? 0 : n; };
-  return { month: m.month, rentCents: net('rent'), otherInCents: net('other'), ownerInCents: net('owner in'), billsCents: cost('bill'), feesCents: cost('fee'), paidCents: cost('paid') };
+  return { month: m.month, rentCents: net('rent'), otherInCents: net('other'), ownerInCents: net('owner in'), billsCents: cost('bill'), feesCents: cost('fee') + cost('passed'), paidCents: cost('paid') };
 }
 export function totalFigures(months: MoneyMonth[]): Omit<MoneyMonth, 'month'> {
   return months.reduce((s, m) => ({
@@ -118,7 +140,7 @@ export function summarize(txs: Tx[], now = Date.now()): LedgerSummary {
     if (!month) continue;
     const { sign, kind } = kindOf(t);
     month.push({ date: t.date, kind, sign, amountCents: t.amountCents, home: t.home, label: entryLabel(t, kind, sign), source: 'Rentvine', ref: t.id ?? null, billId: t.billId ?? null });
-    if (kind === 'bill' && t.typeId === 8) bills.push({ date: t.date, home: t.home, homeId: t.homeId, description: t.description, amountCents: t.amountCents });
+    if (kind === 'bill') bills.push({ date: t.date, home: t.home, homeId: t.homeId, description: t.description, amountCents: t.amountCents, billId: t.billId ?? null, ...(sign > 0 ? { refund: true } : {}) });
   }
   const explained = keys.map((k) => ({ month: k, entries: lines.get(k)!.sort((a, b) => a.date.localeCompare(b.date)) }));
   const months = explained.map(monthFigures);

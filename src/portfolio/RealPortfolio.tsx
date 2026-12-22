@@ -287,13 +287,25 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
 
   useEffect(() => {
     let stop = false;
-    let timer = 0;
-    const load = async () => {
-      const r = await call<PortfolioAnswer>(`/portfolios/${id}${preview ? `?as=${preview}` : ''}`);
+    let timer = 0, misses = 0;
+    const since = Date.now();
+    // `again`: the same visit, asking whether the fresh copy is in.
+    const load = async (again = false) => {
+      const q = [preview && `as=${preview}`, again && 'again=1'].filter(Boolean).join('&');
+      const r = await call<PortfolioAnswer>(`/portfolios/${id}${q ? `?${q}` : ''}`);
       if (stop) return;
-      if (!r.ok) { setError({ status: r.status, text: r.error }); return; }
+      if (!r.ok) {
+        // Signed out, or no longer theirs: say so. A hiccup while waiting: a few more tries, then say so too.
+        if (!again || [401, 403, 404].includes(r.status) || ++misses > 5) setError({ status: r.status, text: r.error });
+        else timer = window.setTimeout(() => load(true), 10_000);
+        return;
+      }
+      misses = 0;
       setAnswer(r.data);
-      if (r.data.state === 'building' || r.data.state === 'refreshing') timer = window.setTimeout(load, 2500);
+      if (r.data.state === 'building' || r.data.state === 'refreshing') {
+        const waited = Date.now() - since;
+        if (waited < 20 * 60_000) timer = window.setTimeout(() => load(true), waited < 60_000 ? 2500 : 10_000);
+      }
     };
     void load();
     return () => { stop = true; window.clearTimeout(timer); };

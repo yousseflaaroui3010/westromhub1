@@ -409,7 +409,7 @@ export function CareChapter({ portfolio }: { portfolio: Portfolio }) {
   const open = c.melds.filter((m) => m.open);
   const days = closed.map((m) => m.days).filter((d): d is number => d != null).sort((a, b) => a - b);
   const median = days.length ? days[Math.floor(days.length / 2)] : null;
-  const spent = c.repairs.reduce((s, r) => s + r.amountCents, 0);
+  const spent = c.repairs.reduce((s, r) => s + (r.refund ? -1 : 1) * r.amountCents, 0);
   return (
     <Chapter id="care" kicker="Care" title={<>Every request, <em>seen through.</em></>}>
       <div className="pf-care">
@@ -441,7 +441,7 @@ export function CareChapter({ portfolio }: { portfolio: Portfolio }) {
                   <span className="pf-muted">{fmtDate(r.date, { month: 'short', day: 'numeric' })}</span>
                   <b>{r.description ?? 'Repair or service'}</b>
                   <span>{r.home ?? ''}</span>
-                  <span className="pf-care-state">{money(r.amountCents)}</span>
+                  <span className="pf-care-state">{r.refund && 'Refund, '}{money(r.amountCents)}</span>
                 </li>
               ))}
             </ul>

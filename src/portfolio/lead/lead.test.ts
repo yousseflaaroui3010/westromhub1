@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ANSWERS, DEMO_TEAM, LEADS, OFFICE, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askBody, askSaid, at, callNote, callWords, compare, failure, findAddress, firstVisit, firstYear, forget, isLead, keepEmail, labelSpot, leadBy, month, myEmail,
+  ANSWERS, DEMO_TEAM, LEADS, OFFICE, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askBody, askSaid, at, callNote, callWords, compare, failure, findAddress, firstVisit, firstYear, forget, isLead, keepEmail, leadBy, month, myEmail,
   openedBy, personFor, personOf, plan, priceName, record, whenSettled,
 } from './lead';
+import { labelSpot } from '../near';
 
 const say = (key: string) => ANSWERS.find((a) => a.key === key)!.a;
 
