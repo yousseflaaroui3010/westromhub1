@@ -17,10 +17,17 @@
 .lx-log span { overflow-wrap: anywhere; }
 .lx-desk .lx-maker { margin-top: 0; }
 .lx-desk .lx-maker.is-inside { margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.lx-fix { margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.lx-warn .mx-link { font-size: inherit; }
+.lx-send { margin-top: 10px; }
+.lx-send + .lx-call { margin-top: 18px; }
+.lx-callnow { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 999px; background: #2a6e4c; color: #fff; font-size: 14px; font-weight: 650; white-space: nowrap; }
 .lx-desk .is-inside .lx-ask { margin-top: 12px; background: var(--paper); }
 
 /* One step at a time */
-.pf-root .lx-panel:focus-visible, .pf-root .lx-price input:focus-visible { outline: none; }
+/* The field's frame shows the focus, with the $ inside it; a panel gets focus from the page, not from a person. In the base layer: see map.css. */
+@layer base { .pf-root :is(.lx-panel, .lx-price input):focus-visible { outline: none !important; } }
+.lx-jon .lx-price span:focus-within { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: none; }
 .lx-desk .lx-maker:not(.is-inside) > .lx-panel { padding: clamp(18px, 3vw, 30px); border-radius: 26px; background: #fff; border: 1px solid var(--rule); }
 .lx-panel .lx-h { font-size: clamp(26px, 3.4vw, 38px); overflow-wrap: anywhere; }
 .lx-panel .mx-edit { margin-top: 20px; }

@@ -139,11 +139,11 @@ export function ConnectClaude({ who, staff, menu }: { who: { name: string; role?
 
   return (
     <Frame label="Claude and Grok" who={who} menu={menu}>
-      <section className="cn" data-tone="paper" id="top">
+      <main className="cn" data-tone="paper" id="top">
         {page()}
         {/* Always here, so a screen reader hears what is put in it. */}
         <p className={note?.bad ? 'pf-alert cn-note' : 'cn-note'} role={note?.bad ? 'alert' : 'status'}>{note?.text}</p>
-      </section>
+      </main>
     </Frame>
   );
 }

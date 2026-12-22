@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Check, CircleHelp, FileText, House, Phone, Tag, UserRound } from 'lucide-react';
-import { WARM_MS } from './desk';
+import { WARM_MS, telOf } from './desk';
 import { callNote, type Opened } from './lead';
 import './desk.css';
 
@@ -18,14 +18,14 @@ export function noteFor(log: Opened[]): string {
 }
 
 /** One lead, as Westrom sees it: when they last looked, what to start the call with, and what they opened. */
-export function LeadCard({ id, name, line, log, now, state, children }: { /** So the desk can bring a person here. */ id?: string; name: string; line: string; log: Opened[]; now: number; /** Shown instead of "last looked" (a draft, an expired link). */ state?: string; children: ReactNode }) {
+export function LeadCard({ id, name, line, log, now, state, phone, children }: { /** So the desk can bring a person here. */ id?: string; name: string; line: string; log: Opened[]; now: number; /** Shown instead of "last looked" (a draft, an expired link). */ state?: string; /** Without one there is nobody to call from here. */ phone?: string | null; children: ReactNode }) {
   const last = log.at(-1);
   const warm = !state && !!last && now - last.t < WARM_MS;
   return (
     <li id={id} tabIndex={id ? -1 : undefined} className={`lx-lead${warm ? ' is-warm' : ''}`}>
       <div className="lx-lead-head">
         <div><h3>{name}</h3><small>{line}</small></div>
-        <em>{state ?? (warm ? <><Phone size={14} aria-hidden="true" /> Call now</> : last ? agoSay(last.t, now) : 'Not opened')}</em>
+        {warm && phone ? <a className="lx-callnow" href={telOf(phone)} aria-label={`Call now: ${name}`}><Phone size={16} aria-hidden="true" /> Call now</a> : <em>{state ?? (warm ? 'Looking now' : last ? agoSay(last.t, now) : 'Not opened')}</em>}
       </div>
       {!state && <p className="lx-note">{noteFor(log)}</p>}
       {log.length > 0 && (
