@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, Flame, Wallet } from 'lucide-react';
 import { StationArt, type Station, type StationKey } from './stations';
 
@@ -57,7 +57,21 @@ function useNarrow() {
   return narrow;
 }
 
-export interface HubFacts { hello: string; headline: [string, string]; sub?: string; streak: number; nextPayout: string | null }
+export interface HubFacts {
+  hello: string;
+  headline: [string, string];
+  sub?: string;
+  streak: number;
+  nextPayout: string | null;
+  /** After the count of unopened stations ("3 to catch up on"), and when none are left. */
+  left?: string;
+  done?: string;
+  /** False when nothing is news, only unopened: no red counts. */
+  counts?: boolean;
+  /** Above the headline: a choice of homes, a picture. */
+  above?: ReactNode;
+  picture?: ReactNode;
+}
 
 export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
   stations: Station[];
@@ -77,8 +91,10 @@ export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
 
   return (
     <div className="mx-hub">
-      <header className="mx-hub-head">
+      <header className={`mx-hub-head${facts.picture ? ' has-picture' : ''}`}>
+        {facts.above}
         <p className="mx-hello">{facts.hello}</p>
+        {facts.picture}
         <h1 className="mx-headline">{facts.headline[0]} <em>{facts.headline[1]}</em></h1>
         {facts.sub && <p className="mx-sub">{facts.sub}</p>}
         <ul className="mx-chips" aria-label="At a glance">
@@ -86,7 +102,7 @@ export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
           {facts.nextPayout && <li><Wallet size={15} aria-hidden="true" /> Next payout {facts.nextPayout}</li>}
           <li className={`mx-caught${caught === stations.length ? ' is-done' : ''}`} aria-label={`Caught up on ${caught} of ${stations.length}`}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" /><circle cx="10" cy="10" r="8" pathLength={1} style={{ strokeDasharray: `${caught / stations.length} 1` }} /></svg>
-            {caught === stations.length ? 'All caught up' : `${stations.length - caught} to catch up on`}
+            {caught === stations.length ? facts.done ?? 'All caught up' : `${stations.length - caught} ${facts.left ?? 'to catch up on'}`}
           </li>
         </ul>
       </header>
@@ -114,7 +130,7 @@ export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
                   className={`mx-station${isNew ? ' is-new' : ''}${wasSeen ? ' is-seen' : ''}${justSeen === s.key ? ' is-just-seen' : ''}`}
                   data-station={s.key}
                   onClick={(e) => onOpen(s.key, e.currentTarget)}
-                  aria-label={`${s.name}: ${s.status}${isNew ? `, ${s.news} new` : ''}`}
+                  aria-label={`${s.name}: ${s.status}${isNew ? (facts.counts === false ? ', not opened yet' : `, ${s.news} new`) : ''}`}
                 >
                   <span className="mx-medal">
                     {s.progress !== undefined && (
@@ -124,7 +140,7 @@ export function EstateMap({ stations, seen, onOpen, facts, justSeen }: {
                       </svg>
                     )}
                     <span className="mx-medal-face"><StationArt k={s.key} hue={s.hue} /></span>
-                    {isNew && <b className="mx-badge">{s.news > 9 ? '9+' : s.news}</b>}
+                    {isNew && facts.counts !== false && <b className="mx-badge">{s.news > 9 ? '9+' : s.news}</b>}
                     {wasSeen && <b className="mx-check"><Check size={12} strokeWidth={3} aria-hidden="true" /></b>}
                   </span>
                   <span className="mx-station-name">{s.name}</span>

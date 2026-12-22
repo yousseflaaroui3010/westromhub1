@@ -5,10 +5,13 @@ import { Frame } from './Frame';
 import { ROLE_LABEL, permissionsFor, roleIn, visiblePortfolios } from './access';
 import { MEMBERSHIPS, PERSONAS, PORTFOLIOS, portfolioById, type Home } from './data';
 import {
-  Access, Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, ProspectCta, ProspectHome, ProspectManifesto, SixThings, Updates,
+  Access, Ahead, CareChapter, Footer, Hero, HomeDrawer, Homes, Manifesto, Money, Papers, Updates,
 } from './sections';
 import { DEMO_STORY, StoryChapter } from './story';
 import { Experience } from './map/Experience';
+import { LeadExperience } from './lead/LeadExperience';
+import { JonSide } from './lead/JonSide';
+import { leadBy } from './lead/lead';
 import './map/map.css';
 
 const ALL_IDS = PORTFOLIOS.map((p) => p.id);
@@ -30,13 +33,20 @@ export default function PortfolioPreview() {
   const [open, setOpen] = useState<Home | null>(null);
   const close = useCallback(() => setOpen(null), []);
 
+  const prospect = portfolio?.stage === 'prospect';
+  // The lead's page, and what Westrom sees of it (?as=jon).
+  const jon = params.get('as') === 'jon';
+  const lead = leadBy(params.get('lead'));
+  const home = Math.min(Math.max(0, Number(params.get('h')) || 0), lead.homes.length - 1);
   useEffect(() => {
-    document.title = portfolio ? `${portfolio.name} · Westrom Group` : 'Owner portfolio · Westrom Group';
-  }, [portfolio]);
+    document.title = jon ? 'Leads · Westrom Group' : prospect ? `${lead.homes[home].home.address} · Westrom Group` : portfolio ? `${portfolio.name} · Westrom Group` : 'Owner portfolio · Westrom Group';
+  });
+
+  const openLead = (key: string, h: number, replace = false) => { setParams({ as: 'priya', lead: key, h: String(h) }, { replace }); window.scrollTo({ top: 0 }); };
 
   const go = (next: { as?: string; p?: string | null }) => {
     const q = new URLSearchParams(params);
-    if (next.as !== undefined) { q.set('as', next.as); q.delete('p'); }
+    if (next.as !== undefined) { q.set('as', next.as); for (const k of ['p', 's', 'lead', 'h']) q.delete(k); }
     if (next.p === null) q.delete('p'); else if (next.p) q.set('p', next.p);
     setParams(q, { replace: true });
     setOpen(null);
@@ -45,12 +55,10 @@ export default function PortfolioPreview() {
 
   const notMine = ALL_IDS.find((id) => !mine.includes(id));
   const firstName = session.name.split(' ')[0];
-  const prospect = portfolio?.stage === 'prospect';
   // The estate map is the owner experience; ?view=classic keeps the long page for comparison.
   const mapView = !!portfolio && !prospect && params.get('view') !== 'classic';
 
-  const chapters: { id: string; label: string }[] = !portfolio ? [] : prospect
-    ? [{ id: 'homes', label: 'Your home' }, { id: 'why', label: 'Working with us' }, ...(perms.has('documents:view') ? [{ id: 'papers', label: 'Papers' }] : [])]
+  const chapters: { id: string; label: string }[] = !portfolio || prospect ? []
     : ([
         ['homes:view', 'homes', 'Homes'], ['homes:view', 'story', 'Story'], ['money:view', 'money', 'Money'], ['feed:view', 'updates', 'This week'],
         ['alerts:view', 'ahead', 'Ahead'], ['documents:view', 'papers', 'Papers'], ['members:view', 'access', 'Access'],
@@ -58,14 +66,18 @@ export default function PortfolioPreview() {
 
   return (
     <Frame
-      label={prospect ? 'Proposal' : 'Owner portfolio'}
-      who={{ name: session.name, role: role ? ROLE_LABEL[role] : 'No access' }}
-      menu={portfolio && !mapView ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
-      footnote={portfolio?.name}
-      watchKey={`${portfolioId}:${persona.key}`}
+      label={jon ? 'Leads' : prospect ? 'Your home, rented' : 'Owner portfolio'}
+      who={jon ? { name: 'Jon', role: 'Westrom Group' } : prospect ? { name: lead.name, role: 'Prepared by Westrom Group' } : { name: session.name, role: role ? ROLE_LABEL[role] : 'No access' }}
+      menu={portfolio && !mapView && !jon ? chapters.map((c) => ({ label: c.label, href: `#${c.id}` })) : []}
+      footnote={jon || prospect ? 'Westrom Group' : portfolio?.name}
+      watchKey={`${portfolioId}:${persona.key}:${jon}`}
     >
-      {!portfolio ? (
+      {jon ? (
+        <JonSide onOpen={openLead} />
+      ) : !portfolio ? (
         <Denied name={portfolioById(portfolioId)?.name ?? 'This portfolio'} onBack={() => go({ p: null })} />
+      ) : prospect ? (
+        <LeadExperience key={`${lead.key}:${home}`} lead={lead} index={home} onHome={(h) => openLead(lead.key, h, true)} phone={portfolio.manager.phone} />
       ) : mapView ? (
         <Experience
           key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} firstName={firstName}
@@ -75,16 +87,6 @@ export default function PortfolioPreview() {
       ) : (
         <>
           <Hero portfolio={portfolio} firstName={firstName} perms={perms} role={role!} />
-          {prospect ? (
-            <>
-              <ProspectManifesto portfolio={portfolio} />
-              <ProspectHome portfolio={portfolio} perms={perms} onOpen={setOpen} />
-              <SixThings />
-              {perms.has('documents:view') && <Papers portfolio={portfolio} />}
-              <ProspectCta portfolio={portfolio} />
-            </>
-          ) : (
-            <>
               <Manifesto portfolio={portfolio} perms={perms} />
               {perms.has('homes:view') && <Homes portfolio={portfolio} perms={perms} onOpen={setOpen} />}
               {perms.has('homes:view') && <StoryChapter story={DEMO_STORY} />}
@@ -94,8 +96,6 @@ export default function PortfolioPreview() {
               {perms.has('alerts:view') && <Ahead portfolio={portfolio} />}
               {perms.has('documents:view') && <Papers portfolio={portfolio} />}
               {perms.has('members:view') && <Access portfolio={portfolio} members={MEMBERSHIPS} perms={perms} role={role!} />}
-            </>
-          )}
           <Footer portfolio={portfolio} />
         </>
       )}
@@ -106,12 +106,13 @@ export default function PortfolioPreview() {
         <span className="pf-dock-tag">Mockup<span className="pf-hide-sm"> · invented data · view as</span></span>
         <div className="pf-dock-people" role="radiogroup" aria-label="View as">
           {PERSONAS.map((p) => (
-            <button key={p.key} role="radio" aria-checked={p.key === persona.key} className={p.key === persona.key ? 'is-on' : ''} onClick={() => go({ as: p.key })} title={p.blurb}>
-              {p.session.name.split(' ')[0]}
+            <button key={p.key} role="radio" aria-checked={!jon && p.key === persona.key} className={!jon && p.key === persona.key ? 'is-on' : ''} onClick={() => go({ as: p.key })} title={p.blurb}>
+              {p.key === 'priya' ? 'A lead' : p.session.name.split(' ')[0]}
             </button>
           ))}
+          <button role="radio" aria-checked={jon} className={jon ? 'is-on' : ''} onClick={() => go({ as: 'jon' })} title="What Westrom sees of its leads">Jon</button>
         </div>
-        {session.staff ? (
+        {jon || prospect ? null : session.staff ? (
           <select className="pf-dock-select" value={portfolioId} onChange={(e) => go({ p: e.target.value })} aria-label="Portfolio">
             {ALL_IDS.map((id) => <option key={id} value={id}>{portfolioById(id)!.name}</option>)}
           </select>

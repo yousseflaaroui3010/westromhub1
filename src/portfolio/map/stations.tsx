@@ -7,7 +7,9 @@ import { clock, daysFrom, fmtDate, money } from '../ui';
 import { totals, type BookMonth } from './book';
 import { inProtestSeason } from '../../lib/resources';
 
-export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'resources' | 'access';
+export type StationKey = 'homes' | 'story' | 'money' | 'repairs' | 'news' | 'ahead' | 'papers' | 'resources' | 'access'
+  // A lead's map (lead/LeadExperience.tsx).
+  | 'rent' | 'keep' | 'team' | 'ask' | 'start';
 
 export interface Station {
   key: StationKey;
@@ -28,6 +30,7 @@ export interface Station {
 export const HUES: Record<StationKey, string> = {
   homes: '#3f6187', story: '#c38b2c', money: '#2f7a55', repairs: '#b4532f',
   news: '#a8170f', ahead: '#6a4c7a', papers: '#1d3557', resources: '#5f7431', access: '#2f6f6a',
+  rent: '#b4532f', keep: '#2f7a55', team: '#6a4c7a', ask: '#2f6f6a', start: '#c38b2c',
 };
 
 export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], members: number | null): Station[] {
@@ -175,6 +178,49 @@ export function StationArt({ k, hue, lit = true }: { k: StationKey; hue: string;
         <path d="M34 26h7l4 4-4 4h-7Z" fill={glow} />
         <circle cx="37" cy="30" r="1.2" fill={INK} />
         <path d="M3 54h58" />
+      </svg>
+    );
+    case 'rent': return (
+      <svg {...common}>
+        <path d="M32 54V20" />
+        <path d="M12 14h40v20H12Z" fill={hue} />
+        <path d="M20 14V9M44 14V9" />
+        <path d="M36 20.5c-1-1.6-2.4-2.2-4-2.2-2.2 0-4 1-4 2.9 0 4 8 1.8 8 5.7 0 1.9-1.8 2.9-4 2.9-1.7 0-3.2-.7-4.2-2.3M32 16.5v15" stroke={PAPER} strokeWidth={2} />
+        <rect x="18" y="39" width="28" height="8" rx="1.5" fill={PAPER} /><path d="M23 43h18" strokeWidth={1.2} />
+        <path d="M20 54h24" />
+      </svg>
+    );
+    case 'keep': return (
+      <svg {...common}>
+        <path d="M12 26h34a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6Z" fill={hue} />
+        <path d="M12 26v-4a4 4 0 0 1 4-4h26v8" fill={PAPER} />
+        <path d="M52 35H42a4 4 0 0 0 0 8h10Z" fill={PAPER} /><circle cx="43" cy="39" r="1.2" fill={INK} />
+        <circle cx="30" cy="11" r="6" fill={glow} /><path d="M30 8.5v5" />
+      </svg>
+    );
+    case 'team': return (
+      <svg {...common}>
+        <circle cx="32" cy="20" r="8" fill={glow} />
+        <path d="M18 50c0-11 6-17 14-17s14 6 14 17Z" fill={hue} />
+        <circle cx="14" cy="28" r="5.5" fill={PAPER} /><path d="M5 50c0-8 3-13 9-13 2 0 4 .6 5 1.6" fill={PAPER} />
+        <circle cx="50" cy="28" r="5.5" fill={PAPER} /><path d="M59 50c0-8-3-13-9-13-2 0-4 .6-5 1.6" fill={PAPER} />
+        <path d="M3 50h58" />
+      </svg>
+    );
+    case 'ask': return (
+      <svg {...common}>
+        <path d="M8 14h34v22H24l-9 8v-8H8Z" fill={hue} />
+        <path d="M21 22a4 4 0 1 1 5 4c-1 .4-1 1-1 2" stroke={PAPER} strokeWidth={2} /><circle cx="25" cy="31.4" r=".6" stroke={PAPER} />
+        <path d="M46 26h10v18h-5v7l-7-7H30v-4" fill={PAPER} />
+      </svg>
+    );
+    case 'start': return (
+      <svg {...common}>
+        <path d="M14 30 32 14l18 16v22H14Z" fill={PAPER} />
+        <path d="M9 33 32 12l23 21" />
+        <rect x="26" y="36" width="12" height="16" fill={hue} /><circle cx="35" cy="44.5" r=".8" fill={INK} />
+        <path d="M44 12V4h12l-3 3.5L56 11H44" fill={hue} />
+        <path d="M6 52h52" />
       </svg>
     );
     case 'access': return (
