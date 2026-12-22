@@ -1,0 +1,37 @@
+/* /portfolio/connect: allow Claude or Grok, or set it up. Tokens and buttons are the map's (map/map.css). */
+
+/* Headings get focus from the page, not from a person, so they show no ring. In the base layer: see map.css. */
+@layer base {
+  .cn :is(.cn-title, .cn-h3):focus-visible { outline: none !important; }
+}
+.cn { max-width: 900px; margin: 0 auto; padding: clamp(96px, 13vh, 140px) max(16px, 4vw) 130px; }
+.cn-card { margin-top: 28px; padding: clamp(18px, 3vw, 30px); border-radius: 26px; background: #fff; border: 1px solid var(--rule); animation: mx-up 0.4s var(--ease) both; }
+.cn-card > p, .cn-on { margin-top: 16px; font-size: 16px; line-height: 1.5; }
+.cn-card > :first-child { margin-top: 0; }
+.cn-h { margin-top: 30px; font-family: var(--serif); font-size: clamp(30px, 4vw, 44px); line-height: 1.05; letter-spacing: -0.02em; }
+.cn-h3 { margin-top: 30px; font-size: 20px; font-weight: 650; }
+.cn-can { margin: 0; padding: 0; list-style: none; }
+.cn-can li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 18px; font-weight: 600; line-height: 1.35; }
+.cn-can svg, .cn-on svg { flex: none; color: var(--mx-rv); }
+.cn-card > .cn-say { padding: 18px 22px; border-radius: 6px 22px 22px; background: var(--paper); font-size: 19px; font-weight: 600; }
+.cn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 22px; }
+.cn-main { flex: none; justify-content: center; min-height: 46px; }
+.cn-main svg { color: inherit; }
+.cn-card > .cn-main { margin-top: 22px; }
+.cn-quiet { min-height: 44px; margin-top: 0; font: 650 15px/1.4 var(--sans); }
+.cn [aria-disabled='true'] { opacity: 0.6; cursor: default; }
+.cn-copy { display: flex; gap: 8px; margin-top: 10px; }
+.cn-copy input { flex: 1; min-width: 0; height: 46px; padding: 0 16px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font: inherit; font-size: 16px; color: var(--ink); text-overflow: ellipsis; }
+.cn-steps { margin: 8px 0 0; padding-left: 22px; list-style: decimal; font-size: 16.5px; line-height: 1.5; }
+.cn-steps li { padding: 8px 0 8px 6px; }
+.cn-steps a { text-decoration: underline; text-underline-offset: 3px; }
+.cn-steps small { display: block; font-size: 14px; color: var(--ink-2); }
+.cn-on { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.cn-note { min-height: 24px; margin-top: 18px; font-size: 15px; color: var(--ink-2); }
+
+@media (max-width: 560px) {
+  .cn-copy { flex-wrap: wrap; }
+  .cn-copy input { flex-basis: 100%; }
+  .cn-copy .cn-main, .cn-row .cn-main { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .cn * { animation: none !important; transition: none !important; } }
