@@ -158,7 +158,7 @@ export interface LeadDeps {
 const EVENT_KINDS = new Set(['page', 'paper', 'price', 'question', 'person', 'fact']);
 
 /** A refusal in plain words, for the person (or for Claude, who passes it on). */
-export type Refused = { error: string; code?: 'changed' | 'prices' };
+export type Refused = { error: string; code?: 'changed' | 'prices' | 'made'; /** With 'made': the page that is already there. */ pageId?: string };
 export const refused = (v: unknown): v is { error: string } => !!v && typeof v === 'object' && 'error' in v;
 const CHANGED: Refused = { error: 'Someone changed this page just now. Load it again and check it.', code: 'changed' };
 
@@ -231,7 +231,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
   }
 
   /** A new page. Prices nobody has confirmed (a draft) are never open to the lead. */
-  async function make(b: Record<string, unknown> | null, status: 'draft' | 'open', userId: string) {
+  async function make(b: Record<string, unknown> | null, status: 'draft' | 'open', userId: string): Promise<Refused | { id: string; token: string; status: 'draft' | 'open' }> {
     const name = word(b?.name, 80), email = word(b?.email, 254) ? normEmail(b?.email) : null;
     if (name.length < 2) return { error: 'Type the lead’s name.' };
     if (word(b?.email, 254) && !email) return { error: 'That email does not look right.' };
@@ -240,9 +240,18 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     const home = await build(b?.home);
     if (refused(home)) return home;
     const id = randomUUID(), token = randomBytes(16).toString('base64url');
-    await sql`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at, submission_ids)
-              VALUES (${id}, ${token}, ${name}, ${email}, ${sql.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)}, ${from}::uuid[])`;
-    return { id, token, status };
+    // One website lead, one page: two people pressing at once get the same one.
+    const there = await sql.begin(async (tx) => {
+      if (from.length) {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${from[0]}))`;
+        const [page] = await tx<{ id: string }[]>`SELECT id FROM portal_lead WHERE ${from[0]} = ANY(submission_ids) AND status <> 'closed' LIMIT 1`;
+        if (page) return page.id;
+      }
+      await tx`INSERT INTO portal_lead (id, token, name, email, homes, status, created_by, expires_at, submission_ids)
+               VALUES (${id}, ${token}, ${name}, ${email}, ${tx.json([home] as never)}, ${status}, ${userId}, ${new Date(d.now() + OPEN_DAYS * 86_400_000)}, ${from}::uuid[])`;
+      return null;
+    });
+    return there ? { error: 'This lead already has a page.', code: 'made', pageId: there } : { id, token, status };
   }
 
   /** The website lead a page is made for, as a list of one or none. */
@@ -265,7 +274,11 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     if (b?.home !== undefined) {
       const home = await build(b.home, homes);
       if (refused(home)) return home;
-      homes = homes.some((h) => sameHome(h, home)) ? homes.map((h) => (sameHome(h, home) ? home : h)) : [...homes, home];
+      // replace: this home was written down wrong (its ZIP, its street): the right one takes its place.
+      const old = b.replace === undefined ? homes.findIndex((h) => sameHome(h, home)) : num(b.replace, 0, homes.length - 1);
+      if (old === null || !Number.isInteger(old)) return { error: 'That home is not on this page.' };
+      if (homes.some((h, n) => n !== old && sameHome(h, home))) return { error: 'That home is on this page already.' };
+      homes = old >= 0 ? homes.map((h, n) => (n === old ? home : h)) : [...homes, home];
       if (homes.length > 6) return { error: 'Six homes is the most one page holds.' };
     }
     if (b?.removeHome !== undefined) {
@@ -345,7 +358,7 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     if (!user) return { fail: apiError(c, 401, 'signed_out', 'Please sign in.') };
     return user.staff ? { user } : { fail: apiError(c, 403, 'forbidden', 'Not allowed.') };
   }
-  const no = (c: Context, r: Refused) => apiError(c, r.code === 'changed' ? 409 : 400, r.code ?? 'invalid', r.error);
+  const no = (c: Context, r: Refused) => (r.code === 'made' ? c.json({ error: r.error, code: r.code, pageId: r.pageId }, 409) : apiError(c, r.code === 'changed' ? 409 : 400, r.code ?? 'invalid', r.error));
 
   // ── Staff ──────────────────────────────────────────────────────────────
 
@@ -462,11 +475,13 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     if (!d.sendQuestion) return apiError(c, 503, 'unavailable', 'Questions cannot be sent from here right now. Please call us.');
     const hit = await d.limited(c, 'lead-ask', g.lead.id, 8, 3600_000); if (hit) return hit;
     const m = (await teamOf(sql)).find((x) => x.topic === b.topic)!;
+    // The home on their screen; not said, all of them, never a guess.
+    const about = typeof b?.home === 'number' ? g.lead.homes[b.home] : undefined;
     const state = await askNow(sql, {
       portfolioId: `lead:${g.lead.id}`, userId: me?.id ?? null, topic: m.topic,
       mail: {
         to: me ? { name: me.name, email: me.email } : { name: m.name, email: m.email }, cc: me ? null : m.cc, topic: m.topic === 'jon' ? 'New lead' : `New lead, ${m.label.toLowerCase()}`,
-        from: { name: g.lead.name, email }, portfolio: 'Not a client yet', portfolioId: '', home: g.lead.homes.map((h) => `${h.address}, ${h.city}`)[0] ?? null, text, test: !!me,
+        from: { name: g.lead.name, email }, portfolio: 'Not a client yet', portfolioId: '', home: (about ? [about] : g.lead.homes).map((h) => `${h.address}, ${h.city}`).join('; ') || null, text, test: !!me,
         who: 'lead', link: '/portfolio/leads',
       },
     }, d.sendQuestion);

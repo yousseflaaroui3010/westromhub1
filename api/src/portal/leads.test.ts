@@ -342,9 +342,14 @@ describe('making a page', () => {
       for (const bad of ['00000000-0000-4000-8000-999999999999', '-'.repeat(36), 7]) expect((await post('/leads', { name: 'Ann Owner', submissionId: bad, home: HOME }, STAFF)).status).toBe(400);
       const first = await make({ name: 'Ann Owner', submissionId: a });
       expect((await list())[0].pageId).toBe(first.id);
-      const second = await make({ name: 'Ann Owner', submissionId: a });
-      await change(second.id, { status: 'closed' });
-      expect((await list())[0].pageId).toBe(first.id); // the one in use
+      // One person, one page: a second is not made, and the answer says where the first is.
+      const again = await post('/leads', { name: 'Ann Owner', submissionId: a, home: HOME }, STAFF);
+      expect([again.status, await again.json()]).toEqual([409, { error: 'This lead already has a page.', code: 'made', pageId: first.id }]);
+      await change(first.id, { status: 'closed' });
+      const next = await make({ name: 'Ann Owner', submissionId: a });
+      expect((await list())[0].pageId).toBe(next.id); // the one in use
+      await change(next.id, { status: 'closed' });
+      await change(first.id, { status: 'open', prices: [price(0)] }, '?closed=1');
 
       // A second website lead for a page that is already there is no longer new either.
       const other = (await list()).find((l) => l.id !== a && !l.pageId)!;
@@ -355,6 +360,25 @@ describe('making a page', () => {
       for (let n = 20; n < 55; n++) await lead(n, { name: `Person ${n}` });
       expect(await list()).toHaveLength(30);
       expect((await list())[0].id).toBe(a);
+    });
+
+    it('corrects a home written down wrong, in its place', async () => {
+      const p = await make();
+      await change(p.id, { home: OAK });
+      expect((await change(p.id, { home: { ...HOME, zip: '76052', beds: 5 }, replace: 0 })).status).toBe(200);
+      expect((await onDesk(p.id)).homes).toMatchObject([{ zip: '76052', beds: 5 }, { address: '12 Oak Ln' }]);
+      expect((await change(p.id, { home: OAK, replace: 0 })).status).toBe(400); // it is there already
+      expect((await change(p.id, { home: HOME, replace: 7 })).status).toBe(400);
+    });
+
+    it('says which home a question is about', async () => {
+      const p = await make();
+      await change(p.id, { home: OAK });
+      await change(p.id, { status: 'open', prices: [price(0), price(1)] });
+      const ask = async (n: number, home?: number) => { await post(`/lead/${p.token}/ask`, { topic: 'repairs', text: `Is the roof a problem? ${n}`, email: 'june@example.com', home }); return mails.at(-1)!.home; };
+      expect(await ask(1, 1)).toBe('12 Oak Ln, Fort Worth');
+      expect(await ask(2)).toBe('77 Juniper Bend, Keller; 12 Oak Ln, Fort Worth');
+      expect(await ask(3, 9)).toBe('77 Juniper Bend, Keller; 12 Oak Ln, Fort Worth');
     });
 
     it('takes a wrong home off a page, never the last one', async () => {
