@@ -239,8 +239,8 @@ server {
         include /etc/nginx/conf.d/api-proxy.inc;
     }
 
-    # Staff adding a home's picture (the API checks staff, size and image type).
-    location ~ ^/api/portal/portfolios/[0-9]+/photo/[0-9]+$ {
+    # Staff adding a home's picture, or showing a repair's photo (the API checks staff, size and image type).
+    location ~ ^/api/portal/portfolios/[0-9]+/(photo/[0-9]+|repairs/[0-9]+/photos/[0-9]+)$ {
         limit_req  zone=api_portal burst=40 nodelay;
         limit_conn api_conn 8;
         error_page 429 = @rate_limited;

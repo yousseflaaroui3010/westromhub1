@@ -20,7 +20,7 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 9;
+export const SNAPSHOT_VERSION = 10;
 export const LISTS_VERSION = 3;
 
 /** A record's files as a list, whatever wrapper Rentvine answered with. */

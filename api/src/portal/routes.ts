@@ -23,7 +23,8 @@ import { permissions, type MemberRole, type Permission, type Role } from './acce
 import { codeHash, newToken, normEmail, sixDigitCode, tokenHash } from './crypto';
 import { imageType } from './image';
 import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
-import type { MeldReader } from './meld';
+import type { MeldFiles, MeldReader } from './meld';
+import { mountRepairPhotos, shownPhotos } from './repairPhotos';
 import type { StreetView } from './streetview';
 import type { County } from './county';
 import { connector } from './connector';
@@ -56,6 +57,8 @@ export interface PortalDeps {
   melds?: MeldReader | null;
   /** The county's public property file, for lead pages (null: facts are typed by hand). */
   county?: County | null;
+  /** A repair's photos in Property Meld, for staff to choose from. */
+  meldFiles?: MeldFiles | null;
   /** Our public address, for the Claude connector. */
   site?: string;
   /** Keep Rentvine's lists warm in the background (off in tests). */
@@ -112,8 +115,8 @@ export function portalRoutes(deps: PortalDeps) {
     if (c.req.method === 'POST' && !c.req.header('Origin')) return apiError(c, 403, 'origin_required', 'Not allowed.');
     return next();
   });
-  // A home's picture (staff) may be up to 8 MB; everything else is a small form.
-  const PHOTO_POST = /^\/api\/portal\/portfolios\/\d{1,12}\/photo\/\d{1,12}$/;
+  // A home's picture, or a repair's (staff), may be up to 8 MB; everything else is a small form.
+  const PHOTO_POST = /^\/api\/portal\/portfolios\/\d{1,12}\/(photo\/\d{1,12}|repairs\/\d{1,15}\/photos\/\d{1,15})$/;
   const small = bodyLimit({ maxSize: 8 * 1024, onError: (c) => apiError(c, 413, 'payload_too_large', 'Request too large.') });
   const photoSized = bodyLimit({ maxSize: MAX_UPLOAD, onError: (c) => apiError(c, 413, 'payload_too_large', 'That picture is too large. Please use one under 8 MB.') });
   app.use('*', (c, next) => (c.req.method === 'POST' && PHOTO_POST.test(c.req.path) ? photoSized(c, next) : small(c, next)));
@@ -456,7 +459,7 @@ export function portalRoutes(deps: PortalDeps) {
     const street = deps.streetView ? { none: new Set((await sql<{ home_id: string }[]>`SELECT home_id FROM portal_streetview WHERE portfolio_id = ${id}`).map((r) => r.home_id)) } : false as const;
     return c.json({
       state: refreshing ? 'refreshing' : 'ready', role: shown, permissions: PERMS_OF(shown), fetchedAt: snap.fetched_at, preview,
-      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, street, ledger, explained),
+      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, street, ledger, explained, await shownPhotos(sql, id)),
     });
   });
 
@@ -555,6 +558,8 @@ export function portalRoutes(deps: PortalDeps) {
     await audit(c, 'photo_removed', g.user.id, g.id, c.req.param('home'));
     return c.json({ ok: true });
   });
+
+  mountRepairPhotos(app, { sql, files: deps.meldFiles ?? null, now, snapshot, gate, audit, failed: logFailure });
 
   app.get('/portfolios/:id/files/:file', async (c) => {
     const g = await gate(c, 'documents:view'); if ('fail' in g) return g.fail;

@@ -249,6 +249,17 @@ shows months, the year's totals, bills paid and recent payouts to people with
 accepted it and the next booked visit are kept: no estimates, no tenant names, phones, emails or long descriptions. Without the keys the
 Care chapter shows Rentvine's paid repairs only.
 
+**Repair photos.** Staff open a repair on an owner's page and see the photos
+Property Meld holds, through the API (`GET .../repairs/{request}/files`, staff
+only; the links never reach the browser). What they choose is redrawn in their
+browser at 1600 pixels at most, which drops everything the phone wrote into the
+file, and the API refuses a copy that still carries EXIF, XMP, IPTC or a comment.
+Only that copy is stored (`portal_repair_photo`, 12 per repair at most); owners
+get it from `.../repairs/shown/{photo}` and nothing else. Taking a photo back
+deletes it. Each step is in `portal_audit` (`repair_photo_*`). Property Meld's
+login goes to its own API only; its file links are followed over HTTPS to public
+addresses only (`publicGet.ts`).
+
 **What a line of money is called (2026-12-22).** Rentvine posts Westrom's own
 charges as bills. `ledger.ts` tells them apart by Rentvine's wording: "Management
 Fee", "Lease Fee" and "Lease Renewal" are Westrom's fees; "... for 12/2026" (late,

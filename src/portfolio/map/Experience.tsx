@@ -14,6 +14,7 @@ import { MoneyArea } from './MoneyArea';
 import { ResourcesArea } from './ResourcesArea';
 import { TeamArea, type AskApi } from './TeamArea';
 import { HomeFacts } from './HomeFacts';
+import type { ChoosePhotos } from './RepairPhotos';
 import { buildStations } from './stations';
 
 export function greeting() {
@@ -56,7 +57,7 @@ function hubFacts(p: Portfolio, firstName: string): HubFacts {
  * the signed-in page; the parts that differ (who has access, the home drawer's
  * staff tools) come in as props.
  */
-export function Experience({ portfolio, perms, firstName, people, access, ask, drawer, sample = false }: {
+export function Experience({ portfolio, perms, firstName, people, access, ask, drawer, repairPhotos, sample = false }: {
   portfolio: Portfolio; perms: Perms; firstName: string;
   /** The demo as a possible client sees it. */
   sample?: boolean;
@@ -66,6 +67,8 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
   access: ReactNode;
   /** Who answers what, and sending them a question. */
   ask: AskApi;
+  /** Staff only: choosing which photos of a repair the owner sees. */
+  repairPhotos?: ChoosePhotos;
   /** The home drawer (defaults to the read-only one). */
   drawer?: (home: Home, close: () => void) => ReactNode;
 }) {
@@ -95,7 +98,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
               <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined })} today={today} /></div>
             </>
           )}
-          {st.key === 'repairs' && <RepairsArea portfolio={portfolio} />}
+          {st.key === 'repairs' && <RepairsArea portfolio={portfolio} choose={repairPhotos} />}
           {st.key === 'news' && <NewsArea portfolio={portfolio} />}
           {st.key === 'ahead' && <AheadArea portfolio={portfolio} />}
           {st.key === 'papers' && <PapersArea portfolio={portfolio} />}

@@ -159,7 +159,7 @@ describe('portal pure parts', () => {
 
   it('keeps only what an owner needs from a meld', () => {
     expect(slimMeld({ id: 1, reference_id: 'M-12', brief_description: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', created: '2026-07-01T10:00:00Z', marked_complete: '2026-07-03T09:00:00Z', tenant_name: 'Jordan Price', description: 'Call Jordan at 817-555-0100' }))
-      .toEqual({ ref: 'M-12', title: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-01', closed: '2026-07-03', open: false, vendor: null, visit: null });
+      .toEqual({ id: '1', ref: 'M-12', title: 'AC not cooling', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-01', closed: '2026-07-03', open: false, vendor: null, visit: null });
     // The vendor who accepted, and the next visit as a Texas day (02:00 UTC is the evening before).
     const asked = (name: string, x: object) => ({ vendor: { name, phone: '817' }, ...x });
     const visit = (dtstart: string) => ({ availability_segment: { event: { dtstart } } });

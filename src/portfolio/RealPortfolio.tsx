@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Search, UserMinus } from 'lucide-react';
 import { leadToken, pageOf, STAFF_PAGES } from './pages';
@@ -285,9 +285,12 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
   const [ownerFirst, setOwnerFirst] = useState('');
   const close = useCallback(() => setOpen(null), []);
 
+  /** The page on screen, if any. */
+  const shown = useRef('');
   useEffect(() => {
     let stop = false;
     let timer = 0, misses = 0;
+    const page = `${id}:${preview ?? ''}`;
     const since = Date.now();
     // `again`: the same visit, asking whether the fresh copy is in.
     const load = async (again = false) => {
@@ -296,11 +299,14 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
       if (stop) return;
       if (!r.ok) {
         // Signed out, or no longer theirs: say so. A hiccup while waiting: a few more tries, then say so too.
-        if (!again || [401, 403, 404].includes(r.status) || ++misses > 5) setError({ status: r.status, text: r.error });
-        else timer = window.setTimeout(() => load(true), 10_000);
+        // A page already open stays open: what is on it is still true.
+        const open = shown.current === page;
+        if ([401, 403, 404].includes(r.status) || (!open && (!again || ++misses > 5))) setError({ status: r.status, text: r.error });
+        else if (!open || ++misses <= 5) timer = window.setTimeout(() => load(true), 10_000);
         return;
       }
       misses = 0;
+      if (r.data.portfolio) shown.current = page;
       setAnswer(r.data);
       if (r.data.state === 'building' || r.data.state === 'refreshing') {
         const waited = Date.now() - since;
@@ -321,6 +327,7 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
     send: async (topic, home, text) => { const r = await call<Sent>(`/portfolios/${id}/ask`, { topic, home: home ?? undefined, text }); return r.ok ? r.data : { error: r.error }; },
     save: changeTeam ? async (p) => { const r = await call('/team', p); return r.ok ? null : r.error; } : undefined,
   }), [id, changeTeam]);
+  const choose = useMemo(() => (changeTeam ? { portfolioId: id, changed: () => setTick((t) => t + 1) } : undefined), [id, changeTeam]);
   const firstName = me.user!.name.split(' ')[0];
 
   const menu: MenuItem[] = [];
@@ -385,6 +392,7 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
           ask={ask}
           access={<RealAccess portfolio={p} role={role} perms={perms} />}
           drawer={(home, close) => drawer(home, close)}
+          repairPhotos={choose}
         />
       ) : (
         <>

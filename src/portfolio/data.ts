@@ -93,7 +93,9 @@ export interface FeedItem { date: string; kind: 'update' | 'payment' | 'repair' 
 /** The last 12 months from Rentvine's transactions (real portfolios). */
 export interface YearTotals { rentCents: number; otherInCents: number; ownerInCents: number; billsCents: number; feesCents: number; paidCents: number; lastPaid: string | null; months: number }
 export interface Repair { date: string; home: string | null; description: string | null; amountCents: number; /** The bill itself (real homes). */ href?: string; /** Given back. */ refund?: boolean }
-export interface MeldItem { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean; home: string; days: number | null; vendor?: string | null; /** The next booked visit. */ visit?: string | null }
+/** A photo of the repair staff chose to show. */
+export interface RepairPhoto { id: string; stage: 'before' | 'after' | null; href: string }
+export interface MeldItem { /** Staff only: Property Meld's number, to choose its photos. */ id?: string | null; photos?: RepairPhoto[]; ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean; home: string; days: number | null; vendor?: string | null; /** The next booked visit. */ visit?: string | null }
 export interface Care { repairs: Repair[]; melds: MeldItem[]; meldsSetUp: boolean }
 export interface KeyDate { date: string; title: string; detail: string; href?: string; kind: 'tax' | 'insurance' | 'lease' | 'inspection' }
 
@@ -217,7 +219,8 @@ export const PORTFOLIOS: Portfolio[] = [
       meldsSetUp: true,
       melds: [
         { ref: 'M-1042', title: 'Leak under the kitchen sink', status: 'PENDING_VENDOR', priority: 'MEDIUM', opened: '2026-11-12', closed: null, open: true, home: '9 Cedar Hollow Ct', days: null, vendor: 'Northside Plumbing', visit: '2026-11-18' },
-        { ref: 'M-1031', title: 'Garbage disposal not working', status: 'COMPLETE', priority: 'MEDIUM', opened: '2026-11-02', closed: '2026-11-04', open: false, home: '412 Larkspur Bend', days: 2, vendor: 'Lone Star Appliance Co.' },
+        { ref: 'M-1031', title: 'Garbage disposal not working', status: 'COMPLETE', priority: 'MEDIUM', opened: '2026-11-02', closed: '2026-11-04', open: false, home: '412 Larkspur Bend', days: 2, vendor: 'Lone Star Appliance Co.',
+          photos: [{ id: 'demo-1', stage: 'before', href: '/demo/repair-before.svg' }, { id: 'demo-2', stage: 'after', href: '/demo/repair-after.svg' }] },
         { ref: 'M-0988', title: 'AC not cooling upstairs', status: 'COMPLETE', priority: 'HIGH', opened: '2026-07-14', closed: '2026-07-14', open: false, home: '1100 Pecan Grove Ln', days: 0 },
         { ref: 'M-0954', title: 'Fence board loose', status: 'COMPLETE', priority: 'LOW', opened: '2026-05-20', closed: '2026-05-23', open: false, home: '2207 Mesquite Trail', days: 3 },
         { ref: 'M-0921', title: 'Water heater pilot out', status: 'COMPLETE', priority: 'HIGH', opened: '2026-03-03', closed: '2026-03-04', open: false, home: '412 Larkspur Bend', days: 1 },

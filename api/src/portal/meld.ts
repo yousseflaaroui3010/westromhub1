@@ -9,15 +9,22 @@
 // Only a short title, status, priority, dates and the vendor's name leave this
 // file: no tenant names, phones, emails, estimates or long descriptions.
 
+import { publicGet, TooLarge, type PublicGet } from './publicGet';
 import { looseKey, samePlace, streetKey, type Place } from './address';
 
 export interface PmCreds { clientId: string; clientSecret: string; multitenantId: string }
-export interface Meld { ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean;
+export interface Meld {
+  /** Property Meld's own number, to ask for its photos (staff only). */
+  id?: string | null;
+  ref: string | null; title: string; status: string; priority: string | null; opened: string | null; closed: string | null; open: boolean;
   /** The vendor who accepted it, when there is exactly one. */
   vendor?: string | null;
   /** The next booked visit (open requests only), as a day in Texas. */
   visit?: string | null;
 }
+/** One file on a request, by who put it there. The links run out after a while. */
+export interface MeldFile { id: string; role: 'resident' | 'vendor' | 'manager'; name: string; url: string; thumb: string | null; created: string | null }
+export interface MeldFiles { list(meldId: string): Promise<MeldFile[]>; read(link: string, max: number): Promise<Uint8Array> }
 /** `multi`: a building with several units (its units' requests are its own). */
 export type MeldReader = (home: Place, multi?: boolean) => Promise<Meld[] | null>;
 
@@ -52,6 +59,7 @@ export function slimMeld(raw: Record<string, unknown>, now = Date.now()): Meld |
   const closed = dayOf(raw.marked_complete);
   const open = !closed && !DONE.test(status);
   return {
+    id: /^\d{1,15}$/.test(String(raw.id ?? '')) ? String(raw.id) : null,
     ref: short(raw.reference_id, 20) || null,
     title: short(raw.brief_description, 90) || 'Maintenance request',
     status, priority: short(raw.priority, 20) || null,
@@ -60,7 +68,7 @@ export function slimMeld(raw: Record<string, unknown>, now = Date.now()): Meld |
   };
 }
 
-export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: typeof fetch = fetch, now = () => Date.now()): MeldReader {
+export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: typeof fetch = fetch, now = () => Date.now(), fromPublic: PublicGet = publicGet): MeldReader & MeldFiles {
   let token: { value: string; until: number; for: string } | null = null;
   let props: { at: number; byStreet: Map<string, { id: string; place: Place }[]> } | null = null;
 
@@ -92,7 +100,38 @@ export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: ty
     return out;
   }
 
-  return async (home, multi = false) => {
+  const files: MeldFiles = {
+    async list(meldId) {
+      const c = await creds();
+      if (!c || !/^\d{1,15}$/.test(meldId)) throw new Error('PropertyMeld is not set up');
+      const out: MeldFile[] = [];
+      for (const role of ['resident', 'vendor', 'manager'] as const) {
+        for (const f of await all(c, `meld/${meldId}/file/${role}/`, { limit: '100' }, 2)) {
+          const link = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? v : null);
+          const url = link(f.url);
+          if (url && /^\d{1,15}$/.test(String(f.id ?? ''))) out.push({ id: String(f.id), role, name: short(f.filename, 200), url, thumb: link(f.thumbnail), created: typeof f.created === 'string' ? f.created : null });
+        }
+      }
+      return out;
+    },
+    async read(link, max) {
+      const url = new URL(link);
+      // The login goes to PropertyMeld's own API only, and never follows a redirect.
+      if (url.origin !== new URL(BASE).origin) return fromPublic(link, max);
+      const c = await creds();
+      if (!c) throw new Error('PropertyMeld is not set up');
+      const res = await fetchImpl(link, { headers: { Authorization: `Bearer ${await auth(c)}`, 'X-Multitenant-Id': c.multitenantId }, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+      const next = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && next) return fromPublic(new URL(next, link).href, max);
+      if (!res.ok) throw new Error(`PropertyMeld HTTP ${res.status}`);
+      if (Number(res.headers.get('content-length') ?? 0) > max) throw new TooLarge();
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > max) throw new TooLarge();
+      return bytes;
+    },
+  };
+
+  const read: MeldReader = async (home, multi = false) => {
     const c = await creds();
     if (!c) return null;
     if (!props || now() - props.at > 24 * 3600_000) {
@@ -123,4 +162,5 @@ export function propertyMeld(creds: () => Promise<PmCreds | null>, fetchImpl: ty
     }
     return melds.sort((a, b) => (b.opened ?? '').localeCompare(a.opened ?? '')).slice(0, 40);
   };
+  return Object.assign(read, files);
 }
