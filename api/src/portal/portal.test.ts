@@ -1,6 +1,7 @@
 // Owner portal: pure parts always run; the HTTP flow runs against a real
 // Postgres when TEST_DATABASE_URL is set (CI provides one).
 
+import type { QuestionMail } from './ask';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
 import { createApp } from '../app';
@@ -236,11 +237,13 @@ describe.skipIf(!url)('portal over HTTP', () => {
   let app: ReturnType<typeof createApp>;
   const imageFetches: string[] = [];
   const sent: { email: string; name: string | null; code: string }[] = [];
+  const mails: QuestionMail[] = [];
+  let mailDown = false;
   let clock = Date.parse('2026-11-15T12:00:00Z');
 
   beforeAll(async () => {
     sql = postgres(url as string, { max: 2, onnotice: () => {} });
-    await sql.unsafe('DROP TABLE IF EXISTS portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
+    await sql.unsafe('DROP TABLE IF EXISTS portal_team, portal_question, portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
     await migrate(sql);
     await sql`TRUNCATE pw_record`; // another test file's Propertyware homes
     app = createApp({
@@ -254,6 +257,7 @@ describe.skipIf(!url)('portal over HTTP', () => {
         streetView: async (address) => { if (streetOff) return 'off'; streetAsks.push(address); return address.startsWith('2207 Mesquite') && !streetNone ? { bytes: STREET_JPEG, type: 'image/jpeg' } : null; },
         estimate: async () => ({ low: 2080, high: 2260 }),
         sendCode: async (to, code) => { sent.push({ ...to, code }); },
+        sendQuestion: async (mail) => { if (mailDown) throw new Error('down'); mails.push(mail); },
         fetchImpl: (async (u: string) => {
           imageFetches.push(String(u));
           return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } });
@@ -512,4 +516,49 @@ describe.skipIf(!url)('portal over HTTP', () => {
     const denied = await sql`SELECT count(*)::int AS n FROM portal_audit WHERE action = 'denied'`;
     expect(denied[0].n).toBeGreaterThan(0);
   });
+
+  it('sends an owner to the person who answers, with their home, and keeps it if the email is down', async () => {
+    owner = await signIn('andrew@example.com');
+    staff = await signIn('yousseff@westromgroup.com');
+    const list = await (await get('/portfolios/501/team', owner)).json() as { team: Record<string, string>[]; sent: unknown[]; canSend: boolean };
+    expect(list.team.map((m) => m.topic)).toEqual(['repairs', 'money', 'leasing', 'tenant', 'else', 'jon']);
+    expect(list.team.every((m) => m.name && m.phone && m.email.endsWith('@westromgroup.com') && !('cc' in m))).toBe(true);
+    expect(list).toMatchObject({ sent: [], canSend: true });
+
+    const home = (await ready('/portfolios/501', owner)).portfolio.homes[0];
+    const ok = await post('/portfolios/501/ask', { topic: 'repairs', home: home.id, text: '  Is the AC fixed?  ' }, owner);
+    expect(await ok.json()).toEqual({ ok: true, state: 'sent', to: 'Nathan', test: false });
+    expect(mails.at(-1)).toMatchObject({ to: { email: 'nathan@westromgroup.com' }, cc: 'al@westromgroup.com', from: { email: 'andrew@example.com' }, home: `${home.address}, ${home.city}`, text: 'Is the AC fixed?', portfolioId: '501', test: false });
+
+    mailDown = true;
+    expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Please call me.' }, owner)).json()).toMatchObject({ ok: true, state: 'pending', to: 'Jon' });
+    mailDown = false;
+    const mine = await (await get('/portfolios/501/team', owner)).json() as { sent: { text: string; to: string; sent: boolean }[] };
+    expect(mine.sent.map((x) => [x.text, x.to, x.sent])).toEqual([['Please call me.', 'Jon', false], ['Is the AC fixed?', 'Nathan', true]]);
+  });
+
+  it('refuses a stranger, another portfolio, a home that is not theirs, and an empty question', async () => {
+    const n = mails.length;
+    expect((await post('/portfolios/501/ask', { topic: 'repairs', text: 'Hello' })).status).toBe(401);
+    expect((await get('/portfolios/501/team')).status).toBe(401);
+    expect((await post('/portfolios/502/ask', { topic: 'repairs', text: 'Hello' }, owner)).status).toBe(403);
+    expect((await get('/portfolios/502/team', owner)).status).toBe(403);
+    expect((await post('/portfolios/501/ask', { topic: 'repairs', home: '999', text: 'Hello' }, owner)).status).toBe(400);
+    expect((await post('/portfolios/501/ask', { topic: 'nobody', text: 'Hello' }, owner)).status).toBe(400);
+    expect((await post('/portfolios/501/ask', { topic: 'money', text: ' ' }, owner)).status).toBe(400);
+    expect(mails).toHaveLength(n);
+  });
+
+  it('a staff member trying it writes to themselves; staff change who answers, with Westrom emails only', async () => {
+    expect(await (await post('/portfolios/501/ask', { topic: 'jon', text: 'Trying it' }, staff)).json()).toMatchObject({ test: true, to: 'Yousseff' });
+    expect(mails.at(-1)).toMatchObject({ to: { email: 'yousseff@westromgroup.com' }, cc: null, test: true });
+    const change = { topic: 'money', name: 'Alina', title: 'Accounting', email: 'alina@westromgroup.com', phone: '(817) 445-1108' };
+    expect((await post('/team', change, owner)).status).toBe(403);
+    expect((await post('/team', { ...change, email: 'alina@example.com' }, staff)).status).toBe(400);
+    expect((await post('/team', { ...change, cc: 'x@example.com' }, staff)).status).toBe(400);
+    expect((await post('/team', change, staff)).status).toBe(200);
+    await post('/portfolios/501/ask', { topic: 'money', text: 'When am I paid?' }, owner);
+    expect(mails.at(-1)!.to.email).toBe('alina@westromgroup.com');
+  });
+
 });

@@ -3,6 +3,8 @@
 // the lead pipeline's other emails. Same base URL and gateway secret as the
 // lead form (N8N_LEAD_WEBHOOK_BASE, app_secret n8n_gateway_secret).
 
+import type { QuestionMail, QuestionSender } from './ask';
+
 type Secret = string | (() => Promise<string | undefined>) | undefined;
 
 export function n8nCodeSender(baseUrl: string, secret: Secret, fetchImpl: typeof fetch = fetch) {
@@ -16,5 +18,22 @@ export function n8nCodeSender(baseUrl: string, secret: Secret, fetchImpl: typeof
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`n8n answered HTTP ${res.status}`);
+  };
+}
+
+/** An owner's question, by the "WF-6 Owner question" workflow (docs/n8n/wf6-owner-question.json). */
+export function n8nQuestionSender(baseUrl: string, secret: Secret, fetchImpl: typeof fetch = fetch): QuestionSender {
+  return async (mail: QuestionMail): Promise<void> => {
+    const key = typeof secret === 'function' ? await secret() : secret;
+    if (!key || key.length < 32) throw new Error('gateway secret unavailable');
+    const res = await fetchImpl(`${baseUrl}/portal-question`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-WGC-Gateway': key },
+      body: JSON.stringify(mail),
+      signal: AbortSignal.timeout(12_000),
+    });
+    // n8n says ok only after the email service took it; a 200 with anything else is not a delivery.
+    const reply = await res.json().catch(() => null) as { ok?: unknown } | null;
+    if (!res.ok || reply?.ok !== true) throw new Error(`n8n answered HTTP ${res.status}${res.ok ? ' without ok' : ''}`);
   };
 }

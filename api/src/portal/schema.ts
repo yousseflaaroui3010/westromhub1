@@ -93,6 +93,34 @@ CREATE TABLE IF NOT EXISTS portal_ledger (
   rows           jsonb NOT NULL,
   fetched_at     timestamptz NOT NULL
 );
+-- Who answers what, where staff changed the default (portal/ask.ts).
+CREATE TABLE IF NOT EXISTS portal_team (
+  topic          text PRIMARY KEY,
+  name           text NOT NULL,
+  title          text NOT NULL,
+  email          text NOT NULL,
+  cc             text,
+  phone          text NOT NULL,
+  updated_by     bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+-- Owners' questions: saved first, then emailed. A person closes a dead one with status = 'closed'.
+CREATE TABLE IF NOT EXISTS portal_question (
+  id              uuid PRIMARY KEY,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  portfolio_id    text NOT NULL,
+  user_id         bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  topic           text NOT NULL,
+  mail            jsonb NOT NULL,
+  test            boolean NOT NULL DEFAULT false,
+  status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'dead', 'closed')),
+  attempts        integer NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
+  last_error      text,
+  sent_at         timestamptz
+);
+CREATE INDEX IF NOT EXISTS portal_question_due ON portal_question (next_attempt_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS portal_question_mine ON portal_question (portfolio_id, user_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS portal_audit (
   id             bigserial PRIMARY KEY,
   at             timestamptz NOT NULL DEFAULT now(),

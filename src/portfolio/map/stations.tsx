@@ -54,8 +54,8 @@ export function buildStations(p: Portfolio, perms: Perms, book: BookMonth[], mem
     { key: 'homes', perm: 'homes:view', show: p.homes.length > 0, name: 'Homes', status: units.length === 1 ? (rented ? 'Rented' : 'Not rented') : `${rented} of ${units.length} rented`, news: 0, newsKey: '', hue: HUES.homes },
     {
       key: 'story', perm: 'homes:view', show: !!turning, name: 'Turnover', hue: HUES.story,
-      status: storyDay ? `Day ${storyDay} of ~${turnStory!.typicalTurnoverDays}` : turning ? floorName(floorOf(turning, today)) : '',
-      progress: storyDay ? Math.min(1, storyDay / turnStory!.typicalTurnoverDays) : undefined,
+      status: storyDay ? turnStory!.typicalTurnoverDays ? `Day ${storyDay} of ~${turnStory!.typicalTurnoverDays}` : `Day ${storyDay}` : turning ? floorName(floorOf(turning, today)) : '',
+      progress: storyDay && turnStory!.typicalTurnoverDays ? Math.min(1, storyDay / turnStory!.typicalTurnoverDays) : undefined,
       news: demoTurn ? 3 : 1, newsKey: `story-${turning?.id ?? ''}-${turning ? floorOf(turning, today) : ''}-${turnStory?.milestones.filter((m) => m.state === 'done').length ?? 0}`,
       nudge: turning ? `${turning.address} is ${floorName(floorOf(turning, today)).toLowerCase()}.` : undefined,
     },

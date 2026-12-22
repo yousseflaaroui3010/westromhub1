@@ -37,7 +37,8 @@ export interface Listing {
 export interface Turn {
   notice: string | null;
   expectedMoveOut: string | null;
-  previous: { start: string | null; end: string | null; moveOut: string | null } | null;
+  /** `closed`: the day the lease was closed in Rentvine, not the day the tenant left. */
+  previous: { start: string | null; end: string | null; moveOut: string | null; closed?: string | null } | null;
   next: { start: string | null; moveIn: string | null } | null;
   listing: { advertised: string | null; available: string | null; active: boolean } | null;
 }
