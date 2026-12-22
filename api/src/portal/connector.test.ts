@@ -11,7 +11,7 @@ const url = process.env.TEST_DATABASE_URL;
 const SITE = 'https://wgcassetguide.com', BACK = 'https://claude.ai/api/mcp/auth_callback';
 /* Invented home and owner. */
 const REC: CountyRecord = { account: '1', address: '77 JUNIPER BEND', city: 'Keller', owner: 'SAMPLE JUNE', ownerAddress: '9 ELSEWHERE ST', ownerCity: 'DENVER, CO', valueCents: 35_620_000, sqft: 1985, yearBuilt: 2004, pool: true, deed: '2009-05-01', homestead: false, taxYear: '2026' };
-const county: County = { find: async (q) => (/^77 juniper bend/i.test(q.address) ? [REC] : []), others: async () => ({ count: 0, addresses: [] }) };
+const county: County = { find: async (q) => (/^77 juniper bend/i.test(q.address) ? [{ ...REC, cityMatches: true }] : []), byOwner: async () => [], others: async () => ({ count: 0, addresses: [] }) };
 
 describe.skipIf(!url)('the Claude connector', () => {
   let sql: Sql;

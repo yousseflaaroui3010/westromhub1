@@ -134,6 +134,10 @@ CREATE TABLE IF NOT EXISTS portal_lead (
   updated_at     timestamptz NOT NULL DEFAULT now(),
   expires_at     timestamptz NOT NULL
 );
+-- version: goes up on every change, so two people cannot overwrite each other.
+ALTER TABLE portal_lead ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+-- The website lead (lead.submission_id) this page was made for, if any.
+ALTER TABLE portal_lead ADD COLUMN IF NOT EXISTS submission_id uuid;
 CREATE TABLE IF NOT EXISTS portal_lead_event (
   id             bigserial PRIMARY KEY,
   lead_id        uuid NOT NULL REFERENCES portal_lead(id) ON DELETE CASCADE,

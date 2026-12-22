@@ -25,6 +25,8 @@ export interface CountyRecord {
   /** When the owner's deed was recorded, YYYY-MM-DD. */
   deed: string | null; homestead: boolean; taxYear: string;
 }
+/** A home found for an address. cityMatches: the city asked for is the county's city; null when no city was asked for or the county has none. */
+export type FoundHome = CountyRecord & { cityMatches: boolean | null };
 
 /** The county's city codes (from the file itself: homes whose owner lives there). Others stay unnamed. */
 const CITY: Record<string, string> = {
@@ -87,7 +89,9 @@ async function unzip(path: string): Promise<AsyncIterable<Buffer>> {
 
 export interface County {
   /** Homes at this address (several when the street line exists in two cities and the request does not say which). */
-  find(place: { address: string; city?: string | null }): Promise<CountyRecord[]>;
+  find(place: { address: string; city?: string | null }): Promise<FoundHome[]>;
+  /** Homes whose owner name has every word of this name (a lead's), nearest in size first when a size is given. At most 12. */
+  byOwner(name: string, sqft?: number | null): Promise<FoundHome[]>;
   /** Other homes in the county under exactly the same owner name. */
   others(owner: string, account: string): Promise<{ count: number; addresses: string[] }>;
 }
@@ -134,8 +138,9 @@ export function tarrantCounty(opts: { url?: string; dir?: string; fetchImpl?: ty
       }
       const city = (place.city ?? '').toLowerCase().replace(/\bft\b\.?/, 'fort').trim();
       const inCity = city ? out.filter((r) => r.city?.toLowerCase() === city) : [];
-      return (inCity.length ? inCity : out).slice(0, 6);
+      return (inCity.length ? inCity : out).slice(0, 6).map((r) => ({ ...r, cityMatches: city && r.city ? r.city.toLowerCase() === city : null }));
     }),
+    byOwner: async () => [],
     others: (owner, account) => serial(async () => {
       const name = owner.trim();
       if (name.length < 5) return { count: 0, addresses: [] };

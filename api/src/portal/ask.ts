@@ -55,6 +55,10 @@ export interface QuestionMail {
   text: string;
   /** A staff member trying it: goes to them, and says so. */
   test: boolean;
+  /** Who is asking. Left out: an owner. */
+  who?: 'owner' | 'lead';
+  /** The page to open from the email, a path on our site. Left out: the owner's portfolio. */
+  link?: string;
 }
 export type QuestionSender = (mail: QuestionMail) => Promise<void>;
 
