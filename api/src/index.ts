@@ -9,7 +9,7 @@ import { connect, migrate, readSecret, readSecretStrict, withRetry } from './db'
 import { rentvineClient } from './rentvine/sync';
 import { googleStreetView } from './portal/streetview';
 import { propertyMeld } from './portal/meld';
-import { n8nCodeSender } from './portal/send';
+import { n8nCodeSender, n8nQuestionSender } from './portal/send';
 import { pgLeadStore, leadHealth } from './leads/store';
 import { dbEstimator } from './estimator/indexCache';
 import { createApp } from './app';
@@ -136,6 +136,9 @@ async function main() {
       estimate: async (q: { zip: string; sqft: number; beds: string | null }) => estimator.estimate(q),
       sendCode: env.N8N_LEAD_WEBHOOK_BASE && gatewaySecret
         ? n8nCodeSender(env.N8N_LEAD_WEBHOOK_BASE.replace(/\/+$/, ''), gatewaySecret)
+        : null,
+      sendQuestion: env.N8N_LEAD_WEBHOOK_BASE && gatewaySecret
+        ? n8nQuestionSender(env.N8N_LEAD_WEBHOOK_BASE.replace(/\/+$/, ''), gatewaySecret)
         : null,
       staffDomains: list(env.PORTAL_STAFF_DOMAINS, 'westromgroup.com'),
       // Street pictures for homes Rentvine has no picture of: Railway variable GOOGLE_MAPS_API_KEY

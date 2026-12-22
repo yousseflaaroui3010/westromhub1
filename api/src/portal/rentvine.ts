@@ -18,7 +18,7 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 7;
+export const SNAPSHOT_VERSION = 8;
 export const LISTS_VERSION = 3;
 
 /** A record's files as a list, whatever wrapper Rentvine answered with. */
@@ -214,7 +214,9 @@ export function catalog(lists: Lists): CatalogEntry[] {
 /** A unit's turnover facts, all dates (no names): the notice and move-out, the last tenancy, the next lease, the listing. */
 export interface UnitTurn {
   notice: string | null; expectedMoveOut: string | null;
-  previous: { start: string | null; end: string | null; moveOut: string | null; leaseId: string | null } | null;
+  /** `closed`: the day Rentvine closed the lease, which is not the day the tenant left. */
+  previous: { start: string | null; end: string | null; moveOut: string | null; closed: string | null; leaseId: string | null } | null;
+  /** A pending lease (Rentvine does not say whether it is signed). */
   next: { start: string | null; moveIn: string | null } | null;
   listing: { advertised: string | null; available: string | null; active: boolean } | null;
 }
@@ -289,7 +291,7 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
       const listing = latest((lists.listings ?? []).filter((x) => x.unitId === u.id), (x) => x.advertised ?? x.available);
       const turn: UnitTurn = {
         notice: l?.notice ?? null, expectedMoveOut: l?.expectedMoveOut ?? null,
-        previous: closed ? { start: closed.moveIn ?? closed.start, end: closed.end, moveOut: closed.moveOut ?? closed.closed ?? null, leaseId: closed.id ?? null } : null,
+        previous: closed ? { start: closed.moveIn ?? closed.start, end: closed.end, moveOut: closed.moveOut ?? null, closed: closed.closed ?? null, leaseId: closed.id ?? null } : null,
         next: pending ? { start: pending.start, moveIn: pending.moveIn ?? null } : null,
         listing: listing && (listing.advertised || listing.available) ? { advertised: listing.advertised ?? null, available: listing.available ?? null, active: listing.active !== false } : null,
       };
@@ -348,7 +350,7 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
       const t = u.turn;
       const inTurn = t && (!u.lease || t.notice || t.expectedMoveOut || t.next);
       if (!inTurn) continue;
-      const from = [t.notice, t.previous?.moveOut, t.expectedMoveOut].filter(Boolean).sort()[0];
+      const from = [t.notice, t.previous?.moveOut ?? t.previous?.closed, t.expectedMoveOut].filter(Boolean).sort()[0];
       const after = from ? new Date(Date.parse(`${from}T12:00:00Z`) - 45 * 86_400_000).toISOString().slice(0, 10) : null;
       const records: [string, string][] = [];
       const leaseId = u.lease ? leaseOf.get(u.id)?.id : t.previous?.leaseId;

@@ -23,3 +23,16 @@ To import it again elsewhere:
 
 Executions that succeed are not saved (`saveDataSuccessExecution: none`), so
 codes do not sit in n8n's execution history.
+
+# n8n: owner question (WF-6)
+
+On the owner page, "Who to ask" sends a question to the person who answers it
+(`api/src/portal/ask.ts`). `wf6-owner-question.json` emails it with Brevo: to
+@westromgroup.com only, with the owner as Reply-To.
+
+The API calls `N8N_LEAD_WEBHOOK_BASE + /portal-question` with `X-WGC-Gateway`.
+Import it like WF-5 (same credential, same hook id in the path). To check an
+installation without sending anything, post a full question with `"check": true`.
+
+A question that cannot be sent is kept in `portal_question` and retried by the
+worker; `/api/leads/health` turns red after 90 minutes (`questionsStuck`).

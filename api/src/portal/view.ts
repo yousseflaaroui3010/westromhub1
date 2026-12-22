@@ -126,7 +126,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
           lease: l ? { tenants: l.tenants.map((t) => tenantLabel(t, perms)), start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? 0 } : null,
           payments: [],
           // Turnover dates only (no names), for the home's floors.
-          turn: u.turn ? { ...u.turn, previous: u.turn.previous ? { start: u.turn.previous.start, end: u.turn.previous.end, moveOut: u.turn.previous.moveOut } : null } : undefined,
+          turn: u.turn ? { ...u.turn, previous: u.turn.previous ? { start: u.turn.previous.start, end: u.turn.previous.end, moveOut: u.turn.previous.moveOut, closed: u.turn.previous.closed } : null } : undefined,
         };
       }),
       workOrders: [],

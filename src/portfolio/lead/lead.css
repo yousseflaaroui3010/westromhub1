@@ -98,16 +98,6 @@
 .lx-points svg { flex: none; margin-top: 5px; color: var(--mx-paid); }
 
 /* The team */
-.lx-team { display: grid; gap: 10px; max-width: 720px; margin: 18px 0 0; padding: 0; list-style: none; }
-.lx-team li { border-radius: 22px; background: #fff; border: 1px solid var(--rule); }
-.lx-team li.is-on { border-color: var(--hue); }
-.lx-team li > button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 18px; text-align: left; }
-.lx-face { flex: none; width: 58px; height: 58px; }
-.lx-team b { display: block; font-size: 18px; }
-.lx-team small { display: block; margin-top: 2px; font-size: 14.5px; color: var(--ink-2); }
-.lx-team-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 18px 18px 92px; animation: mx-up 0.35s var(--ease) both; }
-.lx-team-more > span { padding: 9px 14px; border-radius: 14px 14px 14px 4px; background: var(--paper); font-size: 14.5px; }
-.lx-team-more .mx-btn { margin-left: auto; text-decoration: none; }
 
 /* Ask */
 .lx-ask { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 10px 8px 20px; border-radius: 32px; background: #fff; border: 2px solid var(--rule); transition: border-color 0.2s; }
@@ -129,7 +119,7 @@
 .lx-person, .lx-sent { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px 18px; border-radius: 20px; background: #fff; border: 1px solid var(--rule); font-size: 15px; color: var(--ink-2); }
 .lx-person > span, .lx-sent > span { flex: 1; }
 .lx-person b, .lx-sent b { display: block; font-size: 17px; color: var(--ink); }
-.lx-person .lx-face { width: 48px; height: 48px; }
+.lx-person .mx-face { width: 48px; height: 48px; }
 .lx-sent { background: var(--mx-rv-bg); }
 .lx-sent svg { flex: none; color: var(--mx-rv); }
 .lx .mx-ask { margin-top: 26px; min-height: 44px; }
@@ -199,8 +189,6 @@
   .lx-slide { grid-template-columns: 1fr auto; }
   .lx-slide input { grid-column: 1 / -1; grid-row: 2; }
   .lx-slide output { min-width: 0; }
-  .lx-team-more { padding-left: 18px; }
-  .lx-team-more .mx-btn { margin-left: 0; }
   .lx-person { flex-wrap: wrap; }
   .lx-person > span { min-width: 60%; }
   .lx-ask { padding-left: 16px; }

@@ -13,6 +13,8 @@ import { indexIsStale, syncOnce, type RentvineCreds } from './rentvine/sync';
 import { archiveOnce, type PropertywareCreds } from './propertyware/archive';
 import { pgLeadStore, MAX_ATTEMPTS, type LeadStore } from './leads/store';
 import { deliverLead, type Upstream } from './leads/deliver';
+import { sendDueQuestions } from './portal/ask';
+import { n8nQuestionSender } from './portal/send';
 import { cachedSecret, getOrCreateSecret } from './security/secretStore';
 
 const POLL_MS = 15_000;
@@ -77,6 +79,8 @@ async function main() {
     secret: cachedSecret(() => getOrCreateSecret(env.DATABASE_URL as string, 'n8n_gateway_secret', env.N8N_GATEWAY_SECRET), 'n8n_gateway_secret'),
   };
 
+  const askSender = n8nQuestionSender(up.baseUrl, up.secret);
+
   let running = false;
   let wake = false;
   const tick = async () => {
@@ -86,6 +90,8 @@ async function main() {
       do {
         wake = false;
         await deliverDue(store, up);
+        // Owners' questions the API could not send at once.
+        await sendDueQuestions(sql, askSender);
       } while (wake);
     } catch (err) {
       console.error(`[worker] pass failed: ${err instanceof Error ? err.name : 'error'}`);

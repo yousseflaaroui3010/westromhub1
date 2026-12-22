@@ -76,9 +76,10 @@ describe('a real home in turnover, from Rentvine facts', () => {
     const step = (t: string) => s.milestones.find((m) => m.title.startsWith(t));
     expect(step('Moved out')).toMatchObject({ state: 'done', date: '2026-10-31' });
     expect(step('Move-out walk')).toMatchObject({ state: 'done', date: '2026-11-01', proof: { label: 'Walk report', href: '/api/portal/portfolios/501/files/960' } });
-    expect(step('Deposit letter mailed')?.proof?.href).toMatch(/961$/);
+    expect(step('Deposit letter on file')?.proof?.href).toMatch(/961$/);
     expect(step('Photos of the home')?.proof?.label).toBe('Photos (2)');
-    expect(step('Listed at $1,875')).toMatchObject({ state: 'done', date: '2026-11-03' });
+    // The rent on file is not called the advertised price.
+    expect(step('Listed')).toMatchObject({ title: 'Listed', state: 'done', date: '2026-11-03', note: 'Rent on file: $1,875 a month.' });
     expect(step('Available to move in')).toMatchObject({ state: 'next', date: '2026-11-20' });
   });
 
@@ -91,10 +92,41 @@ describe('a real home in turnover, from Rentvine facts', () => {
     expect(s.milestones.find((m) => m.title === 'Notice received')).toMatchObject({ state: 'done', date: '2026-11-02' });
     expect(s.milestones.find((m) => m.title.startsWith('Moving out'))?.state).toBe('now');
     expect(s.milestones.find((m) => m.title === 'Deposit letter to the tenant')?.date).toBe('2027-01-30');
-    expect(s.milestones.find((m) => m.floor === 'renewal')).toMatchObject({ title: 'Not renewing', date: '2026-11-02' });
+    expect(s.milestones.find((m) => m.floor === 'renewal')).toMatchObject({ title: 'Lease not renewed', date: '2026-11-02' });
   });
 
-  it('a signed next lease puts the home on "Moving in" and dates its return to earning', () => {
+  it('never says why a tenancy ended, how long turnovers usually take, or that a lease is signed', () => {
+    const turns = [
+      { ...empty, notice: '2026-10-01', previous: { start: '2024-08-01', end: '2026-10-31', moveOut: '2026-10-31' } },
+      { ...empty, previous: { start: null, end: null, moveOut: '2026-10-31' }, next: { start: '2026-12-01', moveIn: null } },
+      { ...empty, previous: { start: null, end: null, moveOut: '2026-10-31' }, listing: { advertised: '2026-11-03', available: null, active: true } },
+      empty,
+    ];
+    for (const t of turns) {
+      const s = storyFor(vacant(t), today, true);
+      expect(JSON.stringify(s.milestones.filter((m) => m.state !== 'next'))).not.toMatch(/chose|typical|signed|mailed|under way/i);
+      expect(s.typicalTurnoverDays).toBeUndefined();
+    }
+    // The next lease is dated by its start, and is not called the signing day.
+    const moving = storyFor(vacant(turns[1]), today, true).milestones.filter((m) => m.floor === 'movein');
+    expect(moving[0]).toMatchObject({ title: 'New lease on file', note: 'Starts December 1, 2026.' });
+    expect(moving[0].date).toBeUndefined();
+  });
+
+  it('does not call the day Rentvine closed the lease the day the tenant left', () => {
+    const s = storyFor(vacant({ ...empty, previous: { start: '2024-08-01', end: '2026-10-31', moveOut: null, closed: '2026-11-09' } }), today, true);
+    expect(s.turnoverStarted).toBeUndefined();
+    expect(s.milestones.find((m) => m.title === 'Moved out')).toBeUndefined();
+    expect(s.milestones.find((m) => m.title === 'Lease closed')).toMatchObject({ date: '2026-11-09', note: 'No move-out date on record.' });
+  });
+
+  it('leaves the earlier floors empty for a home that was never rented', () => {
+    const s = storyFor(vacant(empty), today, true);
+    expect(s.milestones.filter((m) => ['lived', 'renewal', 'moveout'].includes(m.floor) && m.state === 'done')).toEqual([]);
+    expect(s.milestones.find((m) => m.floor === 'ready' && m.state === 'now')).toMatchObject({ title: 'Between tenants', note: 'No work request on record yet.' });
+  });
+
+  it('a next lease puts the home on "Moving in" and dates its return to earning', () => {
     const h = vacant({ ...empty, previous: { start: null, end: null, moveOut: '2026-10-31' }, next: { start: '2026-12-01', moveIn: '2026-11-28' } });
     const s = storyFor(h, today, true);
     expect(s.current).toBe('movein');

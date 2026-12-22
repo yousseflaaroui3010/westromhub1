@@ -34,7 +34,8 @@ export interface HomeStory {
   address: string;
   current: FloorKey;
   turnoverStarted?: string;
-  typicalTurnoverDays: number;
+  /** The sample home only: a real home's page has no such figure, so it says none. */
+  typicalTurnoverDays?: number;
   monthlyRentCents: number;
   backToEarning?: string;
   badges: string[];
@@ -130,7 +131,7 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
   const shown = story.milestones.filter((m) => m.floor === floor);
   const meta = FLOORS.find((f) => f.key === floor)!;
   const day = story.turnoverStarted ? Math.max(1, Math.round((today.getTime() - new Date(story.turnoverStarted).getTime()) / 86_400_000)) : null;
-  const onTrack = day !== null && day <= story.typicalTurnoverDays;
+  const typical = story.typicalTurnoverDays;
   const lostCents = day !== null ? Math.round((story.monthlyRentCents * 12 * day) / 365) : 0;
 
   return (
@@ -171,7 +172,7 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
                   <span className="pf-floor-label">
                     <span className="pf-floor-name">{f.name}</span>
                     <span className="pf-floor-sub">
-                      {state === 'done' ? <><Check size={12} aria-hidden="true" /> Done</> : state === 'now' ? `Now · step ${Math.min(total, count + 1)} of ${total}` : 'Coming up'}
+                      {state === 'done' ? (total ? <><Check size={12} aria-hidden="true" /> Done</> : 'Nothing on record') : state === 'now' ? `Now · step ${Math.min(total, count + 1)} of ${total}` : 'Coming up'}
                     </span>
                   </span>
                 </button>
@@ -186,14 +187,18 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
                 <div>
                   <p className="pf-kicker">Turnover</p>
                   <p className="pf-story-big">Day {day}</p>
-                  <p className="pf-muted">Westrom's typical: {story.typicalTurnoverDays} days · {onTrack ? 'on track' : 'taking longer than usual'}</p>
-                  <div className="pf-story-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, (day / story.typicalTurnoverDays) * 100)}%` }} /></div>
+                  {typical ? (
+                    <>
+                      <p className="pf-muted">Westrom's typical: {typical} days · {day <= typical ? 'on track' : 'taking longer than usual'}</p>
+                      <div className="pf-story-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, (day / typical) * 100)}%` }} /></div>
+                    </>
+                  ) : <p className="pf-muted">Since the move-out on {fmtDate(story.turnoverStarted!, { month: 'short', day: 'numeric' })}</p>}
                 </div>
                 {story.backToEarning && (
                   <div>
                     <p className="pf-kicker">Back to earning</p>
                     <p className="pf-story-big">about {fmtDate(story.backToEarning, { month: 'short', day: 'numeric' })}</p>
-                    <p className="pf-muted">Rent paused for {day} days so far (≈ {money(lostCents)})</p>
+                    <p className="pf-muted">Rent paused for {day} days so far{lostCents > 0 && <> (≈ {money(lostCents)})</>}</p>
                   </div>
                 )}
               </div>
@@ -235,6 +240,7 @@ export function StoryChapter({ story, today = TODAY }: { story: HomeStory; today
                   </div>
                 </li>
               ))}
+              {shown.length === 0 && <li className="pf-muted">{floorState(floor, story) === 'next' ? 'Not there yet.' : 'Nothing on record for this one.'}</li>}
             </ol>
 
             {floor === story.current && (

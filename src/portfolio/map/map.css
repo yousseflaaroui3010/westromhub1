@@ -536,3 +536,53 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 }
 
 .mx-month-nav .mx-source + .mx-source { margin-left: 0; }
+
+/* ---------------- Who to ask (and a lead's team) ---------------- */
+
+.mx-ask-area { padding-top: 26px; }
+.mx-ask-lede { font-family: var(--serif); font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -0.02em; }
+.mx-face { flex: none; width: 58px; height: 58px; }
+.mx-team { display: grid; gap: 10px; max-width: 760px; margin: 20px 0 0; padding: 0; list-style: none; }
+.mx-ask-area .mx-team { margin-inline: 0; }
+.mx-team li { border-radius: 22px; background: #fff; border: 1px solid var(--rule); transition: border-color 0.2s; }
+.mx-team li.is-on { border-color: var(--hue); }
+.mx-team-head { display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 20px 14px 18px; text-align: left; }
+.mx-team-head > span { flex: 1; min-width: 0; }
+.mx-team-head b { display: block; font-size: 18px; }
+.mx-team-head small { display: block; margin-top: 2px; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
+.mx-team-head em { font-style: normal; font-size: 15px; font-weight: 650; }
+.mx-team-more { padding: 0 20px 22px 92px; animation: mx-up 0.35s var(--ease) both; }
+.mx-team-more.is-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mx-team-more.is-row > span { padding: 9px 14px; border-radius: 14px 14px 14px 4px; background: var(--paper); font-size: 14.5px; }
+.mx-team-more.is-row .mx-btn { margin-left: auto; }
+.mx-team-more .mx-btn { text-decoration: none; }
+.mx-team-who { font-size: 16px; color: var(--ink-2); }
+.mx-team-who b { color: var(--ink); }
+.mx-team-now { margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: #fbeae5; font-size: 15px; }
+.mx-team-ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 20px; }
+.mx-write label:not(.mx-sr) { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 650; }
+.mx-write textarea, .mx-edit-field input { width: 100%; padding: 12px 14px; border: 1.5px solid #8f8b81; border-radius: 14px; background: #fff; color: var(--ink); font: inherit; font-size: 17px; line-height: 1.5; }
+.mx-write textarea { min-height: 96px; resize: vertical; }
+.mx-write-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; }
+.mx-write-row .mx-select select { height: 44px; font-size: 16px; max-width: 260px; }
+.mx-write-row .mx-btn:disabled { opacity: 0.45; }
+.mx-team-done { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--mx-rv-bg); font-size: 16px; line-height: 1.5; }
+.mx-team-done svg { flex: none; margin-top: 3px; color: var(--mx-rv); }
+.mx-team-more .mx-link { min-height: 44px; }
+.mx-team-edit { display: flex; margin-top: 14px; color: var(--ink-2); }
+.mx-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mx-edit > .mx-write-row, .mx-edit > .pf-alert { grid-column: 1 / -1; }
+.mx-edit-field span { display: block; margin-bottom: 5px; font-size: 14px; font-weight: 650; }
+.mx-asked { max-width: 760px; margin: 0; padding: 0; list-style: none; }
+.mx-ask-area > .mx-group-head { max-width: none; }
+.mx-asked li { padding: 14px 0; border-top: 1px solid var(--rule); }
+.mx-asked p { font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mx-asked small { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 14px; color: var(--ink-2); }
+@media (max-width: 760px) {
+  .mx-team-more { padding: 0 16px 20px; }
+  .mx-team-more.is-row .mx-btn { margin-left: 0; }
+  .mx-team-head { gap: 12px; padding: 14px; }
+  .mx-face { width: 48px; height: 48px; }
+  .mx-team-ways .mx-btn { width: 100%; justify-content: center; }
+  .mx-edit { grid-template-columns: 1fr; }
+}

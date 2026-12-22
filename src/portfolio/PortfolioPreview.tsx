@@ -9,12 +9,14 @@ import {
 } from './sections';
 import { DEMO_STORY, StoryChapter } from './story';
 import { Experience } from './map/Experience';
+import { demoAsk } from './map/TeamArea';
 import { LeadExperience } from './lead/LeadExperience';
 import { JonSide } from './lead/JonSide';
 import { leadBy } from './lead/lead';
 import './map/map.css';
 
 const ALL_IDS = PORTFOLIOS.map((p) => p.id);
+const DEMO_ASK = demoAsk(PORTFOLIOS[0].manager.phone);
 
 /**
  * MOCKUP of the owner portfolio page: invented data, and the "View as" dock
@@ -81,6 +83,7 @@ export default function PortfolioPreview() {
       ) : mapView ? (
         <Experience
           key={`${portfolio.id}:${persona.key}`} portfolio={portfolio} perms={perms} firstName={firstName}
+          ask={DEMO_ASK}
           people={MEMBERSHIPS.filter((m) => m.portfolioId === portfolio.id).length}
           access={<Access portfolio={portfolio} members={MEMBERSHIPS} perms={perms} role={role!} />}
         />

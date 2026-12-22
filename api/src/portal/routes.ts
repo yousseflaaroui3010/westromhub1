@@ -25,6 +25,7 @@ import { imageType } from './image';
 import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
 import type { MeldReader } from './meld';
 import type { StreetView } from './streetview';
+import { askNow, isTopic, teamOf, type QuestionSender } from './ask';
 import { buildPortfolio, catalog, fileList, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
 /** Rentvine object type of a bill (its attached invoices are listed under it). */
@@ -41,6 +42,8 @@ export interface PortalDeps {
   estimate: Estimator | null;
   /** Sends the sign-in code (n8n). Null: sign-in cannot send codes (logged). */
   sendCode: ((to: { email: string; name: string | null }, code: string) => Promise<void>) | null;
+  /** Emails an owner's question to the person who answers it (n8n). Null: questions cannot be sent. */
+  sendQuestion?: QuestionSender | null;
   /** Email domains that are Westrom Group staff. Default: westromgroup.com. */
   staffDomains?: string[];
   /** The street picture of an address (Google Street View), for homes Rentvine has no picture of. */
@@ -626,6 +629,73 @@ export function portalRoutes(deps: PortalDeps) {
       logFailure(c, 'portal_statement', err);
       return apiError(c, 502, 'file_failed', 'Rentvine did not send the statement.');
     }
+  });
+
+  // ── Who to ask, and asking them ─────────────────────────────────────────
+  app.get('/portfolios/:id/team', async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+    if (!user) return apiError(c, 401, 'signed_out', 'Please sign in.');
+    if (!idOk(id) || !(await roleOn(user, id))) return apiError(c, 403, 'not_yours', 'This portfolio is not on your account.');
+    const team = await teamOf(sql);
+    const mine = await sql<{ topic: string; at: Date; text: string; to: string; status: string }[]>`
+      SELECT topic, created_at AS at, mail->>'text' AS text, mail->'to'->>'name' AS "to", status FROM portal_question
+      WHERE portfolio_id = ${id} AND user_id = ${user.id} ORDER BY created_at DESC LIMIT 5`;
+    return c.json({
+      // Who else gets a copy is for staff, who can change it.
+      team: team.map(({ cc, ...m }) => (user.staff ? { ...m, cc } : m)),
+      sent: mine.map((q) => ({ topic: q.topic, at: q.at, text: q.text, to: q.to, sent: q.status !== 'pending' && q.status !== 'dead' })),
+      canSend: !!deps.sendQuestion,
+    });
+  });
+
+  app.post('/portfolios/:id/ask', async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+    if (!user) return apiError(c, 401, 'signed_out', 'Please sign in.');
+    const role = idOk(id) ? await roleOn(user, id) : null;
+    if (!role) return apiError(c, 403, 'not_yours', 'This portfolio is not on your account.');
+    const b = await json(c);
+    const text = typeof b?.text === 'string' ? b.text.replace(/\r\n?/g, '\n').trim() : '';
+    if (!isTopic(b?.topic)) return apiError(c, 400, 'invalid', 'Choose who to ask.');
+    if (text.length < 2 || text.length > 2000) return apiError(c, 400, 'invalid', text.length > 2000 ? 'Please keep it under 2,000 letters.' : 'Write your question first.');
+    if (!deps.sendQuestion) return apiError(c, 503, 'unavailable', 'Questions cannot be sent from here right now. Please call us.');
+    const hit = await limited(c, 'ask', user.id, 10, 3600_000); if (hit) return hit;
+    const member = (await teamOf(sql)).find((m) => m.topic === b.topic)!;
+    const data = (await snapshot(id))?.data;
+    // Only a home of this portfolio, and only for a role that sees homes.
+    const home = permissions(role).has('homes:view') ? data?.homes.find((h) => h.id === b.home) : undefined;
+    if (b.home && !home) return apiError(c, 400, 'invalid', 'Choose one of your homes.');
+    // Staff trying it out never write to a colleague as if they were the owner: it comes to them.
+    const test = role === 'staff';
+    const state = await askNow(sql, {
+      portfolioId: id, userId: user.id, topic: member.topic,
+      mail: {
+        to: test ? { name: user.name, email: user.email } : { name: member.name, email: member.email }, cc: test ? null : member.cc,
+        topic: member.label, from: { name: user.name, email: user.email }, portfolio: data?.name ?? `Portfolio ${id}`, portfolioId: id,
+        home: home ? [home.address, home.city].filter(Boolean).join(', ') : null, text, test,
+      },
+    }, deps.sendQuestion);
+    await audit(c, test ? 'ask_test' : 'ask', user.id, id, member.topic);
+    return c.json({ ok: true, state, to: test ? user.name : member.name, test });
+  });
+
+  // Staff change who answers a topic (someone is on leave). Only Westrom addresses: owners' questions never leave.
+  app.post('/team', async (c) => {
+    const user = c.get('user');
+    if (!user) return apiError(c, 401, 'signed_out', 'Please sign in.');
+    if (!user.staff) return apiError(c, 403, 'forbidden', 'Not allowed.');
+    const b = await json(c);
+    const word = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+    const email = normEmail(b?.email);
+    const cc = word(b?.cc, 254) ? normEmail(b?.cc) : null;
+    const name = word(b?.name, 60), title = word(b?.title, 80), phone = word(b?.phone, 30);
+    if (!isTopic(b?.topic) || !name || !title || !/^[\d ()+.x-]{7,30}$/i.test(phone)) return apiError(c, 400, 'invalid', 'Fill in the name, the title and the phone.');
+    if (!email || !isStaff(email) || (word(b?.cc, 254) && (!cc || !isStaff(cc)))) return apiError(c, 400, 'invalid', 'Use a Westrom Group email.');
+    await sql`INSERT INTO portal_team (topic, name, title, email, cc, phone, updated_by, updated_at) VALUES (${b.topic}, ${name}, ${title}, ${email}, ${cc}, ${phone}, ${user.id}, now())
+              ON CONFLICT (topic) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, email = EXCLUDED.email, cc = EXCLUDED.cc, phone = EXCLUDED.phone, updated_by = EXCLUDED.updated_by, updated_at = now()`;
+    await audit(c, 'team_changed', user.id, null, `${b.topic}: ${email}`);
+    return c.json({ ok: true });
   });
 
   // ── People on a portfolio ───────────────────────────────────────────────
