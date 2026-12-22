@@ -261,17 +261,25 @@ first bytes (JPEG, PNG, WebP, GIF). The picture is stored in `portal_photo`,
 shown before Rentvine's, served only to people on the portfolio, and every add
 or remove is written to `portal_audit`.
 
-## Lead pages and the Claude connector (2026-12-22)
+## Lead pages and the assistant connector (2026-12-22)
 
 - **Lead page** (`/portfolio/lead/<token>`, `api/src/portal/leads.ts`): opened by a random 128-bit link, no sign-in,
   never indexed. It stops after 120 days or when staff close it. A draft answers 404 to everyone but staff. The staff
-  notes (name on the deed, mailing address, other homes) are in `homes[].sheet` and never leave with the public answer.
-- **Claude connector** (`/api/mcp`, `api/src/portal/connector.ts`): staff ask Claude to draft a page. Claude signs in
-  through `/portfolio/connect` as a person (OAuth code flow with PKCE); only Claude's own return addresses are
-  accepted. Tokens are kept as hashes; access lasts one hour, refresh 60 days and is replaced on each use; an old one
-  used again later ends the connection. The person must be Westrom staff on every call. Claude can look up, draft and
-  read; it cannot open a page, change an open one, or send anything. To cut one person off, set
-  `portal_user.disabled_at`; to cut everyone off, empty `portal_connector`.
+  notes (name on the deed, mailing address, other homes) are in `homes[].sheet` and never leave with the public answer;
+  nor do staff emails, or the street of any other client's home nearby.
+- **Nothing opens unseen.** Every change names the `version` of the page the person saw and is refused if it moved on.
+  Opening needs the prices of every home. A home is certain only when it is the one home with that street line and the
+  county's city is the one asked for; otherwise a person picks.
+- **Emails typed on a lead page** are used for that question only: the link may have been passed on.
+- **Pictures** (Google bills each): at most 60 a day per page and 1,500 a day for all pages.
+- **County file**: read from disk, checked before it replaces the good one, refreshed in the background.
+- **Assistant connector** (`/api/mcp`, `api/src/portal/connector.ts`): staff ask Claude or Grok to look up a home, draft
+  a page, or read who opened what. That includes leads' names, emails and phone numbers. The person signs in at
+  `/portfolio/connect` (OAuth code flow with PKCE); only the return addresses the two companies publish are accepted.
+  Tokens are kept as hashes; access lasts one hour, refresh 60 days, replaced on each use. The replaced one works for
+  another 60 seconds (a lost answer), and ends the connection when used later. Westrom staff only, checked on every
+  call. An assistant cannot open a page, change an open one, or send anything, and must have a person confirm the home
+  unless it is certain. To cut one person off, set `portal_user.disabled_at`; everyone, empty `portal_connector`.
 
 ## Two API copies, shared limits, uptime alert (2026-11-12)
 
