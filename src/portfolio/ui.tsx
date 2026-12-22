@@ -74,3 +74,6 @@ export function CountUp({ value, format, duration = 1400 }: { value: number; for
   }, [value, duration]);
   return <span ref={ref} className="pf-num">{format(shown)}</span>;
 }
+
+/** "3 showings, 1 application" */
+export const listingCounts = (l: { showings: number; applications: number }) => `${l.showings || 'No'} ${l.showings === 1 ? 'showing' : 'showings'}, ${l.applications || 'no'} ${l.applications === 1 ? 'application' : 'applications'}`;

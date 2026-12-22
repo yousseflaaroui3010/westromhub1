@@ -1,5 +1,6 @@
 // What our own homes nearby rent for: for a lead's page, and for an owner's empty home.
 
+import { texasDay } from './meld';
 import type { LeaseRow, Lists } from './rentvine';
 
 /** A home of ours nearby: its street (never the number), size and what it rents for. */
@@ -9,13 +10,19 @@ export interface PublicRent { rentCents: number; sqft: number | null; beds: numb
 const streetName = (address: string) => address.split(',')[0].replace(/^\d+\S*\s+/, '').replace(/\s*(?:#|\b(?:apt|unit|ste)\b).*$/i, '').trim();
 
 /**
+ * Over, though Rentvine still calls it active (it does for weeks: the deposit, the last bills): its move-out date has
+ * passed. A date from before this lease began is an earlier tenancy's.
+ */
+export const isOver = (l: LeaseRow, today: string): boolean => !!l.moveOut && l.moveOut < today && l.moveOut > (l.start ?? '');
+
+/**
  * Each unit's lease in force: of several active ones (a renewal signed early), the last that has begun, or else the
  * first to begin. Never whichever the list happens to end with.
  */
-export function currentLeases(leases: LeaseRow[], today = new Date().toISOString().slice(0, 10)): Map<string, LeaseRow> {
+export function currentLeases(leases: LeaseRow[], today = texasDay(Date.now())): Map<string, LeaseRow> {
   const out = new Map<string, LeaseRow>();
   for (const l of leases) {
-    if ((l.primary ?? 2) !== 2) continue;
+    if ((l.primary ?? 2) !== 2 || isOver(l, today)) continue;
     const had = out.get(l.unitId);
     const [a, b] = [had?.start ?? '', l.start ?? ''], begun = (d: string) => d <= today;
     if (!had || (begun(b) ? !begun(a) || b >= a : !begun(a) && b < a)) out.set(l.unitId, l);

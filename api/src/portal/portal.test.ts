@@ -279,7 +279,7 @@ describe.skipIf(!url)('portal over HTTP', () => {
 
   beforeAll(async () => {
     sql = postgres(url as string, { max: 2, onnotice: () => {} });
-    await sql.unsafe('DROP TABLE IF EXISTS portal_team, portal_question, portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
+    await sql.unsafe('DROP TABLE IF EXISTS portal_repair_photo, portal_visitor_comment, portal_bid, portal_team, portal_question, portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
     await migrate(sql);
     await sql`TRUNCATE pw_record`; // another test file's Propertyware homes
     app = createApp({

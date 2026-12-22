@@ -1,6 +1,6 @@
 import type { Home, MeldItem, Unit } from '../data';
 import { DEMO_STORY, FLOORS, type FloorKey, type HomeStory, type Milestone } from '../story';
-import { fmtDate, money } from '../ui';
+import { fmtDate, listingCounts, money } from '../ui';
 
 /*
  * Every home's house of floors, from what we know about it. On a real home the
@@ -130,6 +130,8 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
       ms.push({ floor: 'ready', state: m.open ? 'now' : 'done', title: m.title, date: (m.closed ?? m.opened) ?? undefined,
         note: m.open ? `Requested ${fmtDate(m.opened ?? now, { month: 'short', day: 'numeric' })}${m.ref ? ` · request ${m.ref}` : ''}` : m.ref ? `Request ${m.ref}` : undefined });
     }
+    if (h.bids?.length) ms.push({ floor: 'ready', state: 'done', title: h.bids.length === 1 ? '1 bid received' : `${h.bids.length} bids received`, date: h.bids.at(-1)!.on,
+      more: 'See the prices', details: h.bids.map((b) => ({ label: b.work, value: `${money(b.cents, { cents: b.cents % 100 !== 0 })} · ${b.vendor}` })) });
     const photos = proof('photo', 'Photo', 'Photos');
     const invoices = proof('invoice', 'Invoice or bid', 'Invoices and bids');
     if (invoices) ms.push({ floor: 'ready', state: 'done', title: 'Bids and invoices', date: fileOf('invoice')[0]?.date ?? undefined, proof: invoices });
@@ -143,15 +145,23 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
   const listing = u?.listing;
   // A listing from before the last tenant moved in is how that tenant was found, not this turnover's.
   const thisTime = !!t?.listing && (t.listing.advertised ?? t.listing.available ?? '') > (t.previous?.start ?? '');
+  // Rentvine's listing, unless RentEngine's is another one: an old listing's dates are not this one's.
+  const listed = thisTime && (t!.listing!.active || !listing) ? t!.listing! : null;
   if (current === 'market' || (past('market') && thisTime)) {
-    const advertised = t?.listing?.advertised ?? (listing ? addDays(now, -listing.daysOnMarket) : null);
-    ms.push({ floor: 'market', state: 'done', title: listing ? `Listed at ${money(listing.askingCents)}` : 'Listed', date: advertised ?? undefined,
+    const advertised = listed?.advertised ?? (listing && listing.daysOnMarket !== null ? addDays(now, -listing.daysOnMarket) : null);
+    // The first price, then the change: two facts with their own days.
+    const first = listing?.firstCents || listing?.askingCents;
+    ms.push({ floor: 'market', state: 'done', title: first ? `Listed at ${money(first)}` : 'Listed', date: advertised ?? undefined,
       // The unit's rent in Rentvine, which is not always the advertised price.
       note: !listing && u?.rentCents ? `Rent on file: ${money(u.rentCents)} a month.` : undefined });
-    if (t?.listing?.available) ms.push({ floor: 'market', state: t.listing.available <= now ? 'done' : 'next', title: 'Available to move in', date: t.listing.available });
+    if (listing?.firstCents) ms.push({ floor: 'market', state: 'done', title: `Price changed to ${money(listing.askingCents)}`, date: listing.priceChanged ?? undefined });
+    if (listed?.available) ms.push({ floor: 'market', state: listed.available <= now ? 'done' : 'next', title: 'Available to move in', date: listed.available });
     if (current === 'market') {
-      ms.push({ floor: 'market', state: 'now', title: listing ? `${listing.showings} ${listing.showings === 1 ? 'showing' : 'showings'}, ${listing.applications} ${listing.applications === 1 ? 'application' : 'applications'}` : 'On the market now',
-        note: listing?.feedback ? `What visitors said: “${listing.feedback}”` : undefined });
+      ms.push({ floor: 'market', state: 'now', title: listing ? listingCounts(listing) : 'On the market now',
+        note: listing?.recent ? `In the last 30 days.${listing.upcoming ? ` ${listing.upcoming} more ${listing.upcoming === 1 ? 'showing is' : 'showings are'} booked.` : ''}` : listing?.feedback ? `What visitors said: “${listing.feedback}”` : undefined });
+      const [last, ...earlier] = u?.said ?? [];
+      if (last) ms.push({ floor: 'market', state: 'done', title: 'What visitors said', date: last.on ?? undefined, note: `“${last.text}”`, more: 'More comments',
+        details: earlier.length ? earlier.map((x) => ({ label: x.on ? fmtDate(x.on, { month: 'short', day: 'numeric' }) : 'Earlier', value: `“${x.text}”` })) : undefined });
     }
   }
 
@@ -160,6 +170,13 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
   if (current === 'movein' && next) {
     ms.push({ floor: 'movein', state: 'done', title: 'New lease on file', note: next.start ? `Starts ${long(next.start)}.` : undefined });
     ms.push({ floor: 'movein', state: 'now', title: next.moveIn ? 'Move-in date' : next.start ? 'The lease starts' : 'No move-in date on record yet', date: next.moveIn ?? next.start ?? undefined });
+  }
+
+  // The home stands empty: the days we checked it, on the floor it is on.
+  const [checked, ...before] = h.visits ?? [];
+  if (checked && !lease) {
+    const days = before.slice(0, 4).map((d) => fmtDate(d, { month: 'short', day: 'numeric' }));
+    ms.push({ floor: current, state: 'done', title: 'We checked the empty home', date: checked, note: days.length ? `Also on ${days.length === 1 ? days[0] : `${days.slice(0, -1).join(', ')} and ${days.at(-1)}`}${before.length > 4 ? ', and before' : ''}.` : undefined });
   }
 
   const turnoverStarted = ['ready', 'market', 'movein'].includes(current) ? moveOut ?? undefined : undefined;

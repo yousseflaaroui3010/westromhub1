@@ -9,8 +9,11 @@
 // never an exception, and only the fields the page shows are kept.
 
 import { certainHome, type County } from './county';
-import type { Meld, MeldReader } from './meld';
-import { currentLeases, rentsNear, shownNear, type PublicRent } from './nearby';
+import { texasDay, type Meld, type MeldReader } from './meld';
+import { looseKey, streetKey } from './address';
+import type { Showings, ShowingsReader } from './showings';
+import type { WalksReader } from './walks';
+import { currentLeases, isOver, rentsNear, shownNear, type PublicRent } from './nearby';
 
 export type Obj = Record<string, unknown>;
 
@@ -20,7 +23,7 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 10;
+export const SNAPSHOT_VERSION = 11;
 export const LISTS_VERSION = 3;
 
 /** A record's files as a list, whatever wrapper Rentvine answered with. */
@@ -255,6 +258,8 @@ export interface PortfolioUnit {
   id: string; label: string; beds: number | null; baths: number | null; sqft: number | null; rentCents: number | null;
   lease: { tenants: string[]; start: string | null; end: string | null; monthToMonth: boolean; depositCents: number | null; moveIn?: string | null } | null;
   turn?: UnitTurn;
+  /** An empty unit on the market, as RentEngine has it (undefined: not connected, or not listed there). `at`: when it said so (ms). */
+  showings?: Showings & { at: number };
 }
 export interface PortfolioHome {
   id: string; address: string; city: string; state: string; zip: string; county: string; yearBuilt: number | null;
@@ -270,6 +275,8 @@ export interface PortfolioHome {
   tax?: { valueCents: number; year: string; account: string; at: number } | null;
   /** An empty home: what other clients' homes nearby rent for, never which; with the empty unit's own size and rent. */
   near?: { homes: PublicRent[]; sqft: number; rentCents: number | null };
+  /** An empty home: the days it was checked, newest first (undefined: zInspector is not connected). */
+  walks?: string[];
   /** When its picture, estimate and requests were read (ms): an hourly read keeps them for a home that is not changing tenants. */
   at?: number;
 }
@@ -316,25 +323,30 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
   const notes: string[] = [];
   const emailOf = new Map(lists.owners.map((o) => [o.contactId, o.email]));
   const now = more.now ?? Date.now();
-  const leaseOf = currentLeases(lists.leases, new Date(now).toISOString().slice(0, 10));
+  const today = texasDay(now);
+  const leaseOf = currentLeases(lists.leases, today);
   const latest = <T,>(rows: T[], key: (l: T) => string | null | undefined): T | undefined => [...rows].sort((a, b) => (key(b) ?? '').localeCompare(key(a) ?? ''))[0];
   const props = lists.properties.filter((p) => p.portfolioId === portfolioId);
 
   const homes: PortfolioHome[] = [];
   for (const p of props) {
     const units: PortfolioUnit[] = lists.units.filter((u) => u.propertyId === p.id).map((u) => {
-      const l = leaseOf.get(u.id);
-      const closed = latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 3), (x) => x.moveOut ?? x.closed ?? x.end);
-      const pending = latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 1), (x) => x.start);
+      const held = leaseOf.get(u.id);
+      // Active, but nobody lives there on it yet: it is the next one.
+      const ahead = held && (held.start ?? '') > today && (held.moveIn ?? held.start ?? '') > today ? held : null;
+      const l = ahead ? undefined : held;
+      const left = latest(lists.leases.filter((x) => x.unitId === u.id && (x.primary ?? 2) === 2 && isOver(x, today)), (x) => x.moveOut);
+      const closed = (l ? undefined : left) ?? latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 3), (x) => x.moveOut ?? x.closed ?? x.end);
+      const pending = ahead ?? latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 1), (x) => x.start);
       const listing = latest((lists.listings ?? []).filter((x) => x.unitId === u.id), (x) => x.advertised ?? x.available);
       const turn: UnitTurn = {
-        notice: l?.notice ?? null, expectedMoveOut: l?.expectedMoveOut ?? null,
+        notice: (l ?? (ahead ? undefined : left))?.notice ?? null, expectedMoveOut: l?.expectedMoveOut ?? null,
         previous: closed ? { start: closed.moveIn ?? closed.start, end: closed.end, moveOut: closed.moveOut ?? null, closed: closed.closed ?? null, leaseId: closed.id ?? null } : null,
         next: pending ? { start: pending.start, moveIn: pending.moveIn ?? null } : null,
         listing: listing && (listing.advertised || listing.available) ? { advertised: listing.advertised ?? null, available: listing.available ?? null, active: listing.active !== false } : null,
       };
       return {
-        id: u.id, label: u.label, beds: u.beds, baths: u.baths, sqft: u.sqft, rentCents: l?.rentCents ?? pending?.rentCents ?? u.rentCents,
+        id: u.id, label: u.label, beds: u.beds, baths: u.baths, sqft: u.sqft, rentCents: l?.rentCents ?? pending?.rentCents ?? u.rentCents ?? left?.rentCents ?? null,
         lease: l ? { tenants: l.tenants, start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? u.depositCents, moveIn: l.moveIn ?? null } : null,
         turn,
       };
@@ -459,4 +471,52 @@ async function addTax(homes: PortfolioHome[], { county, before, now = Date.now()
       h.tax = r?.valueCents ? { valueCents: r.valueCents, year: r.taxYear, account: r.account, at: now } : null;
     } catch { h.tax = had ?? null; }
   }));
+}
+
+/** Two tools may take this long together; the rest of the page never waits longer. */
+const VACANT_MS = 45_000;
+/** What RentEngine said is "the last 30 days" for this long; older, it is not said. */
+const SHOWINGS_KEEP_MS = 24 * 3600_000;
+
+/**
+ * Showings and visits, for empty units only. Not part of buildPortfolio: that runs in the Rentvine queue, which
+ * pictures and papers wait on. A tool that does not answer leaves what we had, for a day.
+ */
+export async function addVacant(data: PortfolioData, lists: Lists, more: { showings?: ShowingsReader | null; walks?: WalksReader | null; before?: PortfolioData | null; now?: number; most?: number }): Promise<PortfolioData> {
+  const { showings, walks, before, now = Date.now() } = more;
+  const until = Date.now() + (more.most ?? VACANT_MS);
+  const inTime = <T>(work: () => Promise<T>): Promise<T> => {
+    const left = until - Date.now();
+    if (left <= 0) return Promise.reject(new Error('no time left'));
+    let timer: NodeJS.Timeout;
+    return Promise.race([work(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('too slow')), left); })]).finally(() => clearTimeout(timer));
+  };
+  const line = (address: string) => { const k = streetKey(address); return k && looseKey(k); };
+  const lines = new Map<string, number>();
+  if (walks) for (const p of lists.properties) { const k = line(p.address); if (k) lines.set(k, (lines.get(k) ?? 0) + 1); }
+  const missing = new Set<string>();
+  for (const h of data.homes) {
+    const had = before?.homes.find((x) => x.id === h.id && x.address === h.address);
+    const empty = h.units.filter((u) => !u.lease);
+    delete h.walks; // a home kept from the last read may have been empty then
+    if (!empty.length) continue;
+    const place = { address: h.address, city: h.city, zip: h.zip };
+    if (showings) for (const u of empty) {
+      const label = u.label.replace(/^\s*(?:unit|apt|apartment|suite|ste|#)\.?\s*#?\s*/i, '');
+      try {
+        const got = await inTime(() => showings(h.units.length > 1 ? { ...place, address: `${h.address} #${label}` } : place));
+        if (got) u.showings = { ...got, at: now };
+      } catch {
+        missing.add('RentEngine');
+        const last = had?.units.find((x) => x.id === u.id)?.showings;
+        if (last && now - last.at < SHOWINGS_KEEP_MS) u.showings = last;
+      }
+    }
+    if (walks) {
+      try { h.walks = (await inTime(() => walks(place, lines.get(line(h.address) ?? '') === 1))) ?? undefined; }
+      catch { missing.add('zInspector'); h.walks = had?.walks; }
+    }
+  }
+  for (const m of missing) data.notes.push(`${m} did not answer in time. What it said last is shown for a day.`);
+  return data;
 }

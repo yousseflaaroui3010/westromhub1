@@ -3,7 +3,7 @@ import { ArrowUpRight, Check, Download, Lock, Mail, Phone, X } from 'lucide-reac
 import { ROLE_LABEL, ROLE_PERMISSIONS, tenantLabel, type Membership, type Permission, type Role } from './access';
 import type { Home, Portfolio, Unit, UnitStatus } from './data';
 import { BlobReveal, HouseArt, HouseBlueprint } from './HouseArt';
-import { Reveal, clock, daysFrom, fmtDate, fmtMonth, leaseEndShort, money, reducedMotion } from './ui';
+import { Reveal, clock, daysFrom, fmtDate, fmtMonth, leaseEndShort, money, reducedMotion, listingCounts } from './ui';
 
 const dash = (n: number | null | undefined, f: (n: number) => string = String) => (n == null ? '—' : f(n));
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
@@ -166,7 +166,7 @@ export function homeLine(h: Home, perms: Perms) {
   const u = h.units.find((x) => x.lease) ?? h.units[0];
   if (h.units.length > 1) return h.units.map((x) => `${x.label} ${STATUS[x.status].toLowerCase()}`).join(' · ');
   if (u.lease) return u.lease.monthToMonth ? `Leased month to month · ${money(u.rentCents)}` : `Leased to ${tenantLabel(u.lease.tenants[0], perms)} until ${fmtDate(u.lease.end, { month: 'long', year: 'numeric' })}`;
-  if (u.listing) return `For rent at ${money(u.listing.askingCents)} · ${u.listing.showings} showings so far`;
+  if (u.listing) return `For rent${u.listing.askingCents > 0 ? ` at ${money(u.listing.askingCents)}` : ''} · ${listingCounts(u.listing)}${u.listing.recent ? ' in 30 days' : ''}`;
   return STATUS[u.status];
 }
 
@@ -297,8 +297,8 @@ export function HomeDrawer({ home, portfolio, perms, onClose, photoTools }: { ho
                 </>
               ) : u.listing && perms.has('showings:view') ? (
                 <>
-                  <p>Listed {u.listing.daysOnMarket} days at {money(u.listing.askingCents)}: {u.listing.showings} showings, {u.listing.applications} applications.</p>
-                  <blockquote>“{u.listing.feedback}”</blockquote>
+                  <p>Listed{u.listing.daysOnMarket !== null && ` ${u.listing.daysOnMarket} ${u.listing.daysOnMarket === 1 ? 'day' : 'days'}`}{u.listing.askingCents > 0 && ` at ${money(u.listing.askingCents)}`}. {listingCounts(u.listing)}{u.listing.recent && ' in the last 30 days'}.</p>
+                  {u.listing.feedback && <blockquote>“{u.listing.feedback}”</blockquote>}
                 </>
               ) : <p className="pf-muted">No lease yet.</p>}
               {u.payments.length > 0 && <Payments unit={u} />}

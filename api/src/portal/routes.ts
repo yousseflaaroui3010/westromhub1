@@ -25,13 +25,16 @@ import { imageType } from './image';
 import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
 import type { MeldFiles, MeldReader } from './meld';
 import { mountRepairPhotos, shownPhotos } from './repairPhotos';
+import type { ShowingsReader } from './showings';
+import { mountVacant, vacantChoices } from './vacant';
+import type { WalksReader } from './walks';
 import type { StreetView } from './streetview';
 import type { County } from './county';
 import { connector } from './connector';
 import { mountLeads } from './leads';
 import { askNow, asTyped, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
 import { photoOf } from './photos';
-import { buildPortfolio, catalog, fileList, freshenLists, inTurnover, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
+import { addVacant, buildPortfolio, catalog, fileList, freshenLists, inTurnover, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
 /** Rentvine object type of a bill (its attached invoices are listed under it). */
 const BILL_TYPE = '5';
@@ -57,6 +60,9 @@ export interface PortalDeps {
   melds?: MeldReader | null;
   /** The county's public property file, for lead pages (null: facts are typed by hand). */
   county?: County | null;
+  /** Showings of a home on the market (RentEngine), and the days an empty one was checked (zInspector). */
+  showings?: ShowingsReader | null;
+  walks?: WalksReader | null;
   /** A repair's photos in Property Meld, for staff to choose from. */
   meldFiles?: MeldFiles | null;
   /** Our public address, for the Claude connector. */
@@ -218,16 +224,22 @@ export function portalRoutes(deps: PortalDeps) {
   function rebuild(portfolioId: string, force = false) {
     if (building.has(portfolioId)) return;
     building.add(portfolioId);
-    void serial(async () => {
+    void (async () => {
       try {
-        const api = await deps.rentvine();
-        if (!api) throw new Error('No Rentvine key is stored yet.');
-        await sql`INSERT INTO portal_snapshot (portfolio_id, state, started_at) VALUES (${portfolioId}, 'building', now())
-                  ON CONFLICT (portfolio_id) DO UPDATE SET state = 'building', started_at = now(), error = NULL`;
-        if (force) await sql`UPDATE portal_cache SET fetched_at = to_timestamp(0) WHERE name = 'lists'`;
-        // Staff's "Refresh from Rentvine" reads every home again; an hourly read keeps the quiet ones.
-        const before = force ? null : (await snapshot(portfolioId))?.data ?? null;
-        const data = await buildPortfolio(api, await lists(api, !!before && inTurnover(before)), portfolioId, deps.estimate, deps.melds ?? null, { county: deps.county ?? null, before, now: now() });
+        const read = await serial(async () => {
+          const api = await deps.rentvine();
+          if (!api) throw new Error('No Rentvine key is stored yet.');
+          await sql`INSERT INTO portal_snapshot (portfolio_id, state, started_at) VALUES (${portfolioId}, 'building', now())
+                    ON CONFLICT (portfolio_id) DO UPDATE SET state = 'building', started_at = now(), error = NULL`;
+          if (force) await sql`UPDATE portal_cache SET fetched_at = to_timestamp(0) WHERE name = 'lists'`;
+          const last = (await snapshot(portfolioId))?.data ?? null;
+          // Staff's "Refresh from Rentvine" reads every home again; an hourly read keeps the quiet ones.
+          const before = force ? null : last;
+          const all = await lists(api, !!before && inTurnover(before));
+          return { all, last, data: await buildPortfolio(api, all, portfolioId, deps.estimate, deps.melds ?? null, { county: deps.county ?? null, before, now: now() }) };
+        });
+        // Showings and visits come from other tools: nothing of Rentvine's waits for them.
+        const data = await addVacant(read.data, read.all, { showings: deps.showings ?? null, walks: deps.walks ?? null, before: read.last, now: now() });
         await sql`UPDATE portal_snapshot SET state = 'ready', data = ${sql.json(data as never)}, fetched_at = now(), error = NULL WHERE portfolio_id = ${portfolioId}`;
       } catch (err) {
         const msg = err instanceof Error ? err.message.slice(0, 200) : 'Rentvine could not be read.';
@@ -236,7 +248,7 @@ export function portalRoutes(deps: PortalDeps) {
       } finally {
         building.delete(portfolioId);
       }
-    });
+    })();
   }
 
   // The account's transactions of the last 12 months, one sweep for everyone
@@ -459,7 +471,7 @@ export function portalRoutes(deps: PortalDeps) {
     const street = deps.streetView ? { none: new Set((await sql<{ home_id: string }[]>`SELECT home_id FROM portal_streetview WHERE portfolio_id = ${id}`).map((r) => r.home_id)) } : false as const;
     return c.json({
       state: refreshing ? 'refreshing' : 'ready', role: shown, permissions: PERMS_OF(shown), fetchedAt: snap.fetched_at, preview,
-      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, street, ledger, explained, await shownPhotos(sql, id)),
+      notes: role === 'staff' && !preview ? snap.data.notes : [], portfolio: viewFor(snap.data, shown, now(), added, street, ledger, explained, await shownPhotos(sql, id), await vacantChoices(sql, id)),
     });
   });
 
@@ -559,6 +571,7 @@ export function portalRoutes(deps: PortalDeps) {
     return c.json({ ok: true });
   });
 
+  mountVacant(app, { sql, snapshot, gate, audit });
   mountRepairPhotos(app, { sql, files: deps.meldFiles ?? null, now, snapshot, gate, audit, failed: logFailure });
 
   app.get('/portfolios/:id/files/:file', async (c) => {

@@ -260,6 +260,23 @@ deletes it. Each step is in `portal_audit` (`repair_photo_*`). Property Meld's
 login goes to its own API only; its file links are followed over HTTPS to public
 addresses only (`publicGet.ts`).
 
+**Empty homes: showings, visits, bids (2026-12-22).** For a home without a
+tenant the API asks RentEngine for its price, showings and applications of the
+last 30 days and visitors' comments (`showings.ts`; app_secret
+`rentengine_api_key`, a read-only key), and zInspector for the days of its
+vacant-walk reports (`walks.ts`; app_secret `zinspector_api_key`, "id:secret";
+the key's allowed sites must include https://wgcassetguide.com). Both are only
+read, about once an hour for the whole account, outside the Rentvine queue and for
+45 seconds at most; showings older than a day are not shown. Prospects' names never leave
+`showings.ts`, and a phone or email inside a comment is blanked; of a report only
+its day is kept, never its link, words or photos, which can show a lockbox. A home
+is matched by street, and by city or ZIP: any doubt shows nothing.
+Owners see showings and visits only once staff turn them on for everyone ("For
+staff: what the owner sees", on any empty home's page). A visitor's comment and a
+bid (typed in by staff; no tool holds bids) show only when staff tick them. Each
+step is in `portal_audit`. A lease Rentvine still calls active is over here once
+its move-out date has passed.
+
 **What a line of money is called (2026-12-22).** Rentvine posts Westrom's own
 charges as bills. `ledger.ts` tells them apart by Rentvine's wording: "Management
 Fee", "Lease Fee" and "Lease Renewal" are Westrom's fees; "... for 12/2026" (late,
