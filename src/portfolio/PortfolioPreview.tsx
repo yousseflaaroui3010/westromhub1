@@ -90,7 +90,7 @@ export default function PortfolioPreview() {
           access={<Access portfolio={portfolio} members={MEMBERSHIPS} perms={perms} role={role!} />}
         />
       ) : (
-        <>
+        <main>
           <Hero portfolio={portfolio} firstName={firstName} perms={perms} role={role!} />
               <Manifesto portfolio={portfolio} perms={perms} />
               {perms.has('homes:view') && <Homes portfolio={portfolio} perms={perms} onOpen={setOpen} />}
@@ -102,7 +102,7 @@ export default function PortfolioPreview() {
               {perms.has('documents:view') && <Papers portfolio={portfolio} />}
               {perms.has('members:view') && <Access portfolio={portfolio} members={MEMBERSHIPS} perms={perms} role={role!} />}
           <Footer portfolio={portfolio} />
-        </>
+        </main>
       )}
 
       {open && portfolio && <HomeDrawer home={open} portfolio={portfolio} perms={perms} onClose={close} />}

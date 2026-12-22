@@ -469,7 +469,7 @@ select.pf-input { padding-right: 24px; }
 .pf-floor-name { font-family: var(--serif); font-size: 21px; line-height: 1.1; }
 .pf-floor-sub { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; letter-spacing: 0.04em; color: var(--fg-3); }
 .pf-floor.is-now .pf-floor-sub { color: var(--glow); }
-.pf-floor.is-next .pf-floor-name { color: var(--fg-2); }
+.pf-floor.is-next .pf-floor-name { color: var(--fg); }
 
 .pf-story-panel { min-height: 420px; }
 .pf-story-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 32px; padding-bottom: 32px; margin-bottom: 32px; border-bottom: 1px solid var(--rule); }

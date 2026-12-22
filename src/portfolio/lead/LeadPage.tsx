@@ -69,13 +69,13 @@ export default function LeadPage({ token }: { token: string | null }) {
     const why = error === null ? null : failure(error);
     return (
       <Frame label="Your home">
-        <section className="pf-waiting" data-tone="paper" id="top" aria-live="polite">
+        <main className="pf-waiting" data-tone="paper" id="top" aria-live="polite">
           <span className="pf-waiting-line" aria-hidden />
           <h1 className="pf-title">{why ? <>{why.title[0]} <em>{why.title[1]}</em></> : <>One moment.</>}</h1>
           {why && <p className="pf-lede">{why.line}</p>}
           {why?.again && <button type="button" className="pf-btn lx-again" aria-disabled={busy} onClick={() => { if (!busy) retry(); }}>{busy ? 'Trying' : 'Try again'}</button>}
           {why && <a className="mx-ask lx-again" href={`tel:${OFFICE.replace(/\D/g, '')}`}><Phone size={15} aria-hidden="true" /> Call us: {OFFICE}</a>}
-        </section>
+        </main>
       </Frame>
     );
   }

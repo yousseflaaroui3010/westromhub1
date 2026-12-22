@@ -336,12 +336,12 @@ function PortfolioPage({ id, me, who, onSignOut }: { id: string; me: Me; who: { 
   if (error) {
     return (
       <Frame label="Owner portfolio" who={who} menu={menu}>
-        <section className="pf-denied" data-tone="paper" id="top">
+        <main className="pf-denied" data-tone="paper" id="top">
           <p className="pf-kicker">{error.status === 403 ? '403 · Not your portfolio' : 'Something went wrong'}</p>
           <h1 className="pf-title">{error.status === 403 ? <>This portfolio <em>is private.</em></> : <>We could not <em>open it.</em></>}</h1>
           <p className="pf-lede">{error.text}</p>
           <a className="pf-btn is-red" href="/portfolio">Back</a>
-        </section>
+        </main>
       </Frame>
     );
   }
