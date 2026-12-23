@@ -287,9 +287,10 @@ ClickUp's, zInspector's and RentEngine's facts from Westrom's staff platform
 (three addresses made for this site; app_secret `staff_platform_key`, the same key
 as in its Settings, Connections). It sends counts, kinds, stages and days, never
 codes, tenants' or staff names. Where it answers, it stands over our own two
-readers above. A part it did not read, or read more than 36 hours ago, is "not
-known", never "nothing". An owner reads the stage's number, the tasks done and the
-inspections of this turnover only, for four kinds of work (moving out, make-ready,
+readers above (what those find stays where it has nothing to tell). A part it did not read, or read more than 36 hours ago, is "not
+known", never "nothing"; what is saved here is told until it is 48 hours old by
+the platform's own reading. An owner reads the stage's number and the tasks done of
+this turnover, and the inspections of it or of the people who live there now, for four kinds of work (moving out, make-ready,
 marketing, moving in): a legal, renewal or office process is never told, and staff's
 own stage names stay on the staff panel. Nothing shows until staff turn it on for
 every owner. A lead's stage is found by a keyed mark of the email, never the email,

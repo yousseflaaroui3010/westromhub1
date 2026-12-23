@@ -215,6 +215,8 @@ describe('a real home in turnover, from Rentvine facts', () => {
     h.progress[0].steps = [{ ...step, tasks: 0, number: null, of: null }];
     expect(of().filter((m) => /tasks? done|has started/.test(m.title))).toEqual([]);
     // Work we still do on a floor the home has left: what was done, not "stage 3 of 7".
+    h.progress[0].steps = [{ ...step, floor: 'movein' }, { ...step, floor: 'market' }];
+    expect(of().filter((m) => /tasks? done/.test(m.title))).toEqual([]); // not reached yet: never a tick up there
     h.progress[0].steps = [{ ...step, floor: 'moveout' }];
     expect(of()).toContainEqual({ floor: 'moveout', state: 'done', title: '4 tasks done', date: '2026-11-13', note: undefined });
   });

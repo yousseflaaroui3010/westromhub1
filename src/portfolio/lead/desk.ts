@@ -13,7 +13,7 @@ export interface CountyHome { account: string; address: string; city: string | n
 export interface Look { place: Place | null; countySays: 'found' | 'several' | 'none' | 'off'; homes: CountyHome[] }
 export interface Prices { fast: Speed | null; wait: Speed | null; nearby: { street: string; rentCents: number; sqft: number | null; beds: number | null }[] }
 export interface Sheet { owner: string | null; ownerAddress: string | null; livesThere: boolean | null; homestead: boolean | null; deed: string | null; account?: string | null; otherCount: number | null; others: string[] }
-/** Where a lead stands in LeadSimple. Null: nobody there has this email. Left out: not known now. */
+/** Where a lead stands in LeadSimple. Null: no lead there now has this email. Left out: not known now. */
 export interface LeadStage { stage: string; state: string | null; lastContact: string | null; link: string | null }
 export interface PlatformRent { cents: number; lowCents: number; highCents: number; homes: number }
 export type State = 'draft' | 'open' | 'expired' | 'closed';

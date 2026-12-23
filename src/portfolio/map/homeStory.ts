@@ -176,6 +176,8 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
   // not known, and a part we closed is not always a part that went as planned.
   const mine = h.progress?.find((p) => p.label === (u?.label ?? null)) ?? (h.units.length === 1 ? h.progress?.[0] : undefined);
   for (const s of mine?.steps ?? []) {
+    // Work begun for a floor the home has not reached yet: that floor is still to come, and says nothing.
+    if (order(s.floor) > at) continue;
     const now = s.floor === current && !s.closed;
     if (!s.tasks && !(now && s.number)) continue;
     // On a floor the home has left, only what was done: "stage 3 of 7" there would say it is still at it.

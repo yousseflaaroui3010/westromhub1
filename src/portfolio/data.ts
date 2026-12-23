@@ -40,17 +40,19 @@ export interface Listing {
   priceChanged?: string | null;
 }
 export interface Bid { work: string; vendor: string; cents: number; on: string }
-/** Staff only: what there is to choose from for an empty home's owner. */
 /** One part of a turnover as an owner reads it: never staff's own stage names. `tasks`: done so far; how many are to come is not known. */
 export interface ProgressStep { floor: 'moveout' | 'ready' | 'market' | 'movein'; number: number | null; of: number | null; tasks: number; opened: string | null; closed: string | null; lastDone: string | null }
 /** Null: not known now. `unsure`: records that may be this home's and were left out. */
 export interface ToolsUnit {
-  label: string | null; at: number; unsure: number;
+  label: string | null; unsure: number;
+  /** When the staff platform read each tool (ms). */
+  asOf: { steps: number | null; tasks: number | null; inspections: number | null };
   steps: { type: string; stage: string | null; number: number | null; of: number | null; opened: string | null; closed: string | null; done: number; open: number }[] | null;
   tasks: { list: string | null; status: string | null; done: string | null; subsDone: number; subsOpen: number }[] | null;
   inspections: { kind: string | null; on: string }[] | null;
 }
 
+/** Staff only: what there is to choose from for an empty home's owner. */
 export interface Desk {
   live: boolean; showings: boolean; visits: boolean;
   comments: { unit: string; label: string | null; key: string; on: string | null; text: string; shown: boolean }[];

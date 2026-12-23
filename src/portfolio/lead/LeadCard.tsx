@@ -21,7 +21,7 @@ export function noteFor(log: Opened[]): string {
 /** Where they stand in LeadSimple, and when we last spoke. Says nothing when it is not known. */
 export function StageLine({ stage }: { stage?: LeadStage | null }) {
   if (stage === undefined) return null;
-  if (stage === null) return <p className="lx-stage">Not in LeadSimple with this email</p>;
+  if (stage === null) return <p className="lx-stage">No current lead in LeadSimple with this email</p>;
   const word = stageWord(stage);
   return (
     <p className="lx-stage">

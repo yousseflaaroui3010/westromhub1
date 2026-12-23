@@ -45,18 +45,20 @@ function Tools({ u }: { u: ToolsUnit }) {
   const tasks = [...(u.tasks ?? [])].sort((a, b) => Number(!!a.done) - Number(!!b.done));
   return (
     <>
-      <Part title={`LeadSimple${at}`} known={!!u.steps} rows={steps.map((s) => ({
+      <Part title={`LeadSimple${at}`} known={!!u.steps} at={u.asOf.steps} rows={steps.map((s) => ({
         main: [s.type, s.stage].filter(Boolean).join(': '),
         small: [s.number && s.of && `Stage ${s.number} of ${s.of}`, `${s.done} done, ${s.open} open`, s.closed ? `closed ${day(s.closed)}` : s.opened && `since ${day(s.opened)}`] }))} />
-      <Part title={`ClickUp${at}`} known={!!u.tasks} rows={tasks.map((t) => ({
+      <Part title={`ClickUp${at}`} known={!!u.tasks} at={u.asOf.tasks} rows={tasks.map((t) => ({
         main: [t.list, t.status].filter(Boolean).join(': ') || 'A task', small: [t.subsDone + t.subsOpen > 0 && `${t.subsDone} of ${t.subsDone + t.subsOpen} sub-tasks done`, t.done && `done ${day(t.done)}`] }))} />
-      <Part title={`zInspector${at}`} known={!!u.inspections} rows={(u.inspections ?? []).map((x) => ({ main: (x.kind && KIND[x.kind]) || 'Another report', small: [day(x.on)] }))} />
+      <Part title={`zInspector${at}`} known={!!u.inspections} at={u.asOf.inspections} rows={(u.inspections ?? []).map((x) => ({ main: (x.kind && KIND[x.kind]) || 'Another report', small: [day(x.on)] }))} />
       {u.unsure > 0 && <p className="mx-vd-wide">{u.unsure === 1 ? '1 more record may be about this home. Its address is not clear, so it is left out.' : `${u.unsure} more records may be about this home. Their addresses are not clear, so they are left out.`}</p>}
     </>
   );
 }
 
-function Part({ title, known, rows }: { title: string; known: boolean; rows: { main: string; small: (string | false | null | 0)[] }[] }) {
+const read = (at: number) => new Date(at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function Part({ title, known, at, rows }: { title: string; known: boolean; at: number | null; rows: { main: string; small: (string | false | null | 0)[] }[] }) {
   return (
     <div className="mx-vd-part">
       <h5>{title}</h5>
@@ -64,6 +66,7 @@ function Part({ title, known, rows }: { title: string; known: boolean; rows: { m
         <ul>{rows.slice(0, MOST).map((r, i) => <li key={i} className="mx-vd-row"><span className="mx-vd-words">{r.main}<small>{r.small.filter(Boolean).join(' · ')}</small></span></li>)}</ul>
       )}
       {rows.length > MOST && <p>And {rows.length - MOST} older.</p>}
+      {known && at !== null && <p className="mx-vd-read">Read {read(at)}</p>}
     </div>
   );
 }

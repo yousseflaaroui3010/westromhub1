@@ -515,7 +515,7 @@ const VACANT_MS = 45_000;
 /** A home's progress is asked for again after this long: one changing tenants with every read, a quiet one daily. */
 const PROGRESS_TURNING_MS = 50 * 60_000;
 const PROGRESS_QUIET_MS = 20 * 3600_000;
-/** The platform does not answer: what it said last stands for two days. */
+/** The platform does not answer: what it said last is kept this long; how much of it is still told, its own age says. */
 const PROGRESS_KEEP_MS = 48 * 3600_000;
 /** Runs work until `ms` from now, all of it together; what is too slow, or comes too late, fails. */
 function within(ms: number) {
@@ -568,8 +568,8 @@ export async function addVacant(data: PortfolioData, lists: Lists, more: { showi
 }
 
 /**
- * Every unit's progress, from the staff platform. Where it knows an empty unit's showings and visits, those stand: it is
- * the one place both of our apps read them from.
+ * Every unit's progress, from the staff platform. Where it tells an empty unit's showings and visits, those stand: it is
+ * the one place both of our apps read them from. Where it has none to tell, what our own readers found stays.
  */
 export async function addProgress(data: PortfolioData, more: { platform?: Platform | null; before?: PortfolioData | null; /** Staff asked for a fresh read. */ again?: boolean; now?: number; most?: number }): Promise<PortfolioData> {
   const { platform, before, now = Date.now() } = more;
@@ -579,7 +579,7 @@ export async function addProgress(data: PortfolioData, more: { platform?: Platfo
   const todo = data.homes.flatMap((h) => h.units.map((u) => {
     const last = before?.homes.find((x) => x.id === h.id)?.units.find((x) => x.id === u.id)?.progress;
     return { h, u, last: last && now - last.at < PROGRESS_KEEP_MS ? last : undefined, fresh: more.again ? 0 : homeTurning(h) ? PROGRESS_TURNING_MS : PROGRESS_QUIET_MS };
-  })).sort((a, b) => Number(homeTurning(b.h)) - Number(homeTurning(a.h))); // the homes changing tenants first
+  })).sort((a, b) => Number(homeTurning(b.h)) - Number(homeTurning(a.h)) || (a.last?.at ?? 0) - (b.last?.at ?? 0)); // changing tenants first, then the longest unread
   const next = async () => {
     for (let t = todo.shift(); t; t = todo.shift()) {
       const { u, last, fresh } = t;
@@ -596,11 +596,11 @@ export async function addProgress(data: PortfolioData, more: { platform?: Platfo
     const empty = h.units.filter((u) => !u.lease);
     for (const u of empty) {
       const p = u.progress;
-      if (p?.showings === undefined) continue;
-      if (p.showings && now - p.at < SHOWINGS_KEEP_MS) u.showings = { ...p.showings, at: p.at }; else delete u.showings;
+      if (p?.showings && p.asOf.showings && now - p.asOf.showings < SHOWINGS_KEEP_MS) u.showings = { ...p.showings, at: p.asOf.showings };
     }
     const seen = empty.filter((u) => u.progress?.inspections);
-    if (seen.length) h.walks = [...new Set(seen.flatMap((u) => u.progress!.inspections!.filter((i) => i.kind === 'VACANT_WALK').map((i) => i.on)))].sort().reverse();
+    const visits = [...new Set(seen.flatMap((u) => u.progress!.inspections!.filter((i) => i.kind === 'VACANT_WALK').map((i) => i.on)))].sort().reverse();
+    if (visits.length || (seen.length && !h.walks)) h.walks = visits;
   }
   if (silent) data.notes.push('The staff platform did not answer for every home. What it said last is shown for two days.');
   return data;

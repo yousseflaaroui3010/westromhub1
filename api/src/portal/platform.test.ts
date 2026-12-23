@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { floorOfStep, ownerSteps, PLATFORM, staffPlatform, type Platform, type Progress } from './platform';
 import { addProgress, type PortfolioData, type PortfolioHome } from './rentvine';
+import type { Role } from './access';
 import { viewFor } from './view';
 
 const NOW = Date.parse('2026-12-23T18:00:00Z');
@@ -35,6 +36,9 @@ describe('the staff platform', () => {
 
   it('takes a part that was not read, or was read long ago, as not known: never as nothing', async () => {
     const odd = { ...HOME, processes: { ...HOME.processes, read: false }, tasks: part([], { asOf: '2026-12-21T00:00:00Z' }), inspections: part([]), showings: part([], { asOf: '2026-12-22T10:00:00Z' }) };
+    // A listing that may be this home's is not "no listing".
+    expect((await reader(serve({ '/homes/42': { ...HOME, showings: part([], { unsure: 1 }) } }).impl).home('42'))!.showings).toBeUndefined();
+    expect((await reader(serve({ '/homes/42': { ...HOME, showings: part([]) } }).impl).home('42'))!.showings).toBeNull();
     expect(await reader(serve({ '/homes/42': odd }).impl).home('42')).toMatchObject({ steps: null, tasks: null, inspections: [], showings: undefined });
     expect(await reader(serve({ '/homes/42': { nothing: 'we know' } }).impl).home('42')).toMatchObject({ steps: null, tasks: null, inspections: null });
   });
@@ -43,10 +47,23 @@ describe('the staff platform', () => {
     const none = serve({});
     expect([await reader(none.impl, undefined, null).home('42'), none.calls.length]).toEqual([null, 0]);
     expect(await reader(none.impl).home('42')).toBeNull(); // 404: off, or not a home it manages
-    const bad = serve({ '/homes/42': {} }, 500), p = reader(bad.impl);
-    await expect(p.home('42')).rejects.toThrow('500');
-    await expect(p.home('43')).rejects.toThrow('a moment ago');
-    expect(bad.calls).toHaveLength(1);
+    // Three failures in a row are the platform's; a 429 is at once. Leads and rents rest apart from the homes.
+    const bad = serve({ '/homes/42': {}, '/leads': {} }, 500), p = reader(bad.impl);
+    for (let i = 0; i < 3; i++) await expect(p.home('42')).rejects.toThrow('500');
+    await expect(p.home('42')).rejects.toThrow('a moment ago');
+    expect(bad.calls).toHaveLength(3);
+    await p.stages(['leo@example.com']);
+    expect(bad.calls).toHaveLength(4);
+    const busy = serve({ '/homes/42': {} }, 429), q = reader(busy.impl);
+    await expect(q.home('42')).rejects.toThrow('429');
+    await expect(q.home('42')).rejects.toThrow('a moment ago');
+    // The hosting's own 404, while the platform is down, is not "no such home".
+    await expect(reader((async () => new Response('{"message":"Application not found"}', { status: 404 })) as typeof fetch).home('42')).rejects.toThrow('404');
+  });
+
+  it('goes on to the other homes when one always fails', async () => {
+    const f = (async (u: string) => (u.endsWith('/1') ? new Response('{}', { status: 500 }) : new Response(JSON.stringify(HOME)))) as typeof fetch, p = reader(f);
+    for (let i = 0; i < 4; i++) { await expect(p.home('1')).rejects.toThrow('500'); expect(await p.home('2')).not.toBeNull(); }
   });
 
   it('finds where a lead stands by the mark of the email, once in ten minutes', async () => {
@@ -64,7 +81,8 @@ describe('the staff platform', () => {
     clock += 11 * 60_000;
     await p.stages(['leo@example.com']);
     expect(f.calls).toHaveLength(2);
-    // Not read there, or no answer: not known, never "not in LeadSimple".
+    // Not read there, cut short, or no answer: not known, never "not in LeadSimple".
+    expect(await reader(serve({ '/leads': part([{ stage: null, emailMarks: [mark('leo@example.com')] }], { more: 3 }) }).impl).stages(['leo@example.com', 'x@example.com'])).toEqual([{ stage: 'No stage yet', state: null, lastContact: null, link: null }, undefined]);
     expect(await reader(serve({ '/leads': { read: false, items: [] } }).impl).stages(['leo@example.com'])).toEqual([undefined]);
     expect(await reader(serve({ '/leads': {} }, 500).impl).stages(['leo@example.com'])).toEqual([undefined]);
   });
@@ -80,7 +98,7 @@ describe('the staff platform', () => {
 
 describe('what an owner reads of it', () => {
   const step = (type: string, x = {}) => ({ type, stage: 'Waiting on Stella', number: 2, of: 5, opened: '2026-12-02', closed: null, done: 3, open: 1, lastDone: '2026-12-10', ...x });
-  const progress = (steps: ReturnType<typeof step>[]): Progress => ({ at: NOW, steps, tasks: [], inspections: [{ kind: 'VACANT_WALK', on: '2026-12-14' }, { kind: null, on: '2026-12-05' }, { kind: 'MOVE_OUT', on: '2026-12-01' }, { kind: 'MOVE_OUT', on: '2024-01-01' }], showings: undefined, unsure: 0 });
+  const progress = (steps: ReturnType<typeof step>[]): Progress => ({ at: NOW, asOf: { steps: NOW, tasks: NOW, inspections: NOW, showings: null }, steps, tasks: [], inspections: [{ kind: 'VACANT_WALK', on: '2026-12-14' }, { kind: null, on: '2026-12-05' }, { kind: 'MOVE_OUT', on: '2026-12-01' }, { kind: 'MOVE_OUT', on: '2024-01-01' }], showings: undefined, unsure: 0 });
 
   it('tells four kinds of work only, never a legal, renewal or office process', () => {
     expect(['Move Out', 'Move-Out ', 'Make Ready', 'Marketing', 'Move In'].map(floorOfStep)).toEqual(['moveout', 'moveout', 'ready', 'market', 'movein']);
@@ -106,6 +124,27 @@ describe('what an owner reads of it', () => {
     expect(o.tools).toBeUndefined();
     expect(JSON.stringify(o)).not.toMatch(/Stella|Eviction/);
     expect(view(d, 'staff', false).tools).toMatchObject({ live: false, units: [{ steps: [{ type: 'Make Ready' }, { type: 'Eviction' }] }] });
+  });
+
+  it('does not tell a saved page as today once its own reading is two days old', () => {
+    const old = (h: number) => { const p = progress([step('Make Ready')]), at = NOW - h * 3600_000; return data({ ...p, asOf: { steps: at, tasks: at, inspections: at, showings: at } }); };
+    expect(view(old(47), 'owner', true).progress).toHaveLength(1);
+    expect(view(old(49), 'owner', true).progress).toEqual([]);
+    expect(view(old(49), 'staff', true).tools!.units).toHaveLength(1); // staff see it, with its age
+  });
+
+  it('is for who may see the tenancy: not an accountant or a prospect', () => {
+    for (const role of ['accountant', 'prospect'] as Role[]) expect(JSON.stringify(viewFor(data(progress([step('Make Ready')])), role, NOW, new Map(), false, null, [], new Map(), { live: true, progress: true, comments: new Map(), bids: new Map() }))).not.toMatch(/"progress"|"tools"/);
+  });
+
+  it('reads the longest unread first, and leaves what our own readers found where it has nothing', async () => {
+    const asked: string[] = [], d = data(), one = d.homes[0];
+    d.homes = ['1', '2', '3'].map((id) => ({ ...one, id, walks: ['2026-12-18'], units: [{ ...one.units[0], id }] }));
+    const seen = (id: string, h: number) => ({ ...one, id, units: [{ ...one.units[0], id, progress: { ...progress([]), at: NOW - h * 3600_000 } }] });
+    const none = { ...progress([]), inspections: [], showings: null };
+    const got = await addProgress(d, { platform: { home: async (u: string) => { asked.push(u); return none; } } as unknown as Platform, before: { ...d, homes: [seen('1', 2), seen('2', 9)] }, now: NOW });
+    expect(asked).toEqual(['3', '2', '1']);
+    expect(got.homes.map((h) => h.walks)).toEqual([['2026-12-18'], ['2026-12-18'], ['2026-12-18']]);
   });
 
   it('tells the people who live there now nothing of an earlier turnover', () => {
