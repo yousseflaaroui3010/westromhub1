@@ -246,6 +246,8 @@ describe('portal pure parts', () => {
     const accountant = viewFor(data, 'accountant', now);
     expect(accountant.homes).toEqual([]);
     expect(accountant.statements).toHaveLength(1);
+    // The days it covers: the page's own statement compares itself with exactly the same month only.
+    expect(accountant.statements[0]).toMatchObject({ from: '2026-10-01', to: '2026-10-31' });
     expect(JSON.stringify(accountant)).not.toContain('Jordan');
     expect(JSON.stringify(accountant)).not.toContain('Sam');
 

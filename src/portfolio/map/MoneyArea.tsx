@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, BadgeCheck, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Image, Info, Phone, Printer, ScrollText, X } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileText, Image, Info, Phone, Printer, ScrollText, X } from 'lucide-react';
 import type { Portfolio } from '../data';
 import { clock, fmtDate, fmtMonth, money } from '../ui';
 import { Empty, FilterBar, matches } from './areas';
@@ -32,6 +32,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
   const [compare, setCompare] = useState(false);
   const [picker, setPicker] = useState(false);
   const [print, setPrint] = useState(false);
+  const [saving, setSaving] = useState<'busy' | 'failed' | null>(null);
 
   const m = book[Math.max(0, Math.min(idx, book.length - 1))];
   const t = totals(m.lines);
@@ -49,7 +50,12 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
   const prevMonth = book[book.indexOf(m) - 1];
   const change = payoutChange(book, book.indexOf(m), clock(portfolio).toISOString().slice(0, 10));
 
-  const goMonth = (i: number) => { setIdx(i); setChip('all'); setHome(''); setQuery(''); setMath(false); setPicker(false); };
+  const goMonth = (i: number) => { setIdx(i); setChip('all'); setHome(''); setQuery(''); setMath(false); setPicker(false); setSaving(null); };
+  const save = async () => {
+    setSaving('busy');
+    // Loaded now, not with the page: the PDF maker is large.
+    try { await (await import('./statement')).downloadStatement(portfolio, m, clock(portfolio)); setSaving(null); } catch { setSaving('failed'); }
+  };
 
   useEffect(() => {
     if (!print) return;
@@ -96,6 +102,10 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
             <p className="mx-answer-big">{unknownPay ? '—' : money(t.paidCents)}</p>
             <p className="mx-answer-sub">{payout ? `on ${fmtDate(payout.date, { month: 'long', day: 'numeric' })}` : unknownPay ? 'this month\'s payout is not on this page yet' : 'nothing was paid out this month'}</p>
             {change && <Why change={change} month={m} onPick={(k) => { setChip(k); setHome(''); setQuery(''); }} />}
+            <p className="mx-save">
+              <button type="button" className="mx-btn" disabled={saving === 'busy'} onClick={() => void save()}><Download size={16} aria-hidden="true" /> {saving === 'busy' ? 'Making the PDF' : 'Download statement'}</button>
+              {saving === 'failed' && <span role="alert">It did not download. Check your connection, load this page again, then try once more.</span>}
+            </p>
             {m.partial ? (
               <p className="mx-seal is-partial"><Info size={16} aria-hidden="true" /> {both ? 'Fees and repairs from before October 13 are not here yet.' : 'Fees and repairs from Propertyware are not here yet.'}</p>
             ) : (
@@ -170,7 +180,7 @@ export function MoneyArea({ portfolio, book }: { portfolio: Portfolio; book: Boo
           ) : <Empty onReset={() => { setChip('all'); setHome(''); setQuery(''); }}>No line matches.</Empty>}
 
           <div className="mx-money-foot">
-            <button type="button" className="mx-btn" onClick={() => setPrint(true)}><Printer size={16} aria-hidden="true" /> Proof pack (PDF)</button>
+            <button type="button" className="mx-btn is-quiet" onClick={() => setPrint(true)}><Printer size={16} aria-hidden="true" /> Proof pack (PDF)</button>
             {!sample && <a className="mx-ask" href={`tel:${portfolio.manager.phone.replace(/[^\d+]/g, '')}`}>
               <Phone size={15} aria-hidden="true" /> Something look wrong? Call {portfolio.manager.name.split(' ')[0]}, {portfolio.manager.phone}
             </a>}

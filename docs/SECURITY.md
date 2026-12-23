@@ -249,6 +249,11 @@ shows months, the year's totals, bills paid and recent payouts to people with
 accepted it and the next booked visit are kept: no estimates, no tenant names, phones, emails or long descriptions. Without the keys the
 Care chapter shows Rentvine's paid repairs only.
 
+**The monthly statement (PDF).** "Download statement" makes the file in the owner's browser from the lines already on
+their page (`src/portfolio/map/statement.ts`, `pdf-lib`, loaded when pressed): no new route, nothing stored, tenants
+never named. It says it matches Rentvine's own statement only when Rentvine has one for exactly that month and what came
+in, what went out and what was paid are all the same to the cent.
+
 **Repair photos.** Staff open a repair on an owner's page and see the photos
 Property Meld holds, through the API (`GET .../repairs/{request}/files`, staff
 only; the links never reach the browser). What they choose is redrawn in their

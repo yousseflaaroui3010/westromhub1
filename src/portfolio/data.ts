@@ -107,7 +107,7 @@ export interface Home {
 }
 
 export interface LedgerMonth { month: string; rentCents: number; feesCents: number; repairsCents: number; paidCents: number; /** Real statements give one expenses total. */ expensesCents?: number }
-export interface Statement { id: string; period: string; incomeCents: number; expenseCents: number; paidCents: number; reserveCents: number; href?: string }
+export interface Statement { id: string; period: string; /** The days it covers (real ones). */ from?: string | null; to?: string | null; incomeCents: number; expenseCents: number; paidCents: number; reserveCents: number; href?: string }
 export interface FeedItem { date: string; kind: 'update' | 'payment' | 'repair' | 'showing' | 'renewal' | 'document'; title: string; body: string; isNew?: boolean }
 /** The last 12 months from Rentvine's transactions (real portfolios). */
 export interface YearTotals { rentCents: number; otherInCents: number; ownerInCents: number; billsCents: number; feesCents: number; paidCents: number; lastPaid: string | null; months: number }
