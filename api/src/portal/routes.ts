@@ -25,6 +25,7 @@ import { imageType } from './image';
 import { LEDGER_PAGE, ledgerPage, parseTx, summarize, type Tx } from './ledger';
 import type { MeldFiles, MeldReader } from './meld';
 import { mountRepairPhotos, shownPhotos } from './repairPhotos';
+import type { Platform } from './platform';
 import type { ShowingsReader } from './showings';
 import { mountVacant, vacantChoices } from './vacant';
 import type { WalksReader } from './walks';
@@ -35,7 +36,7 @@ import { mountLeads } from './leads';
 import { MAX_REPORT } from './leadExtras';
 import { askNow, asTyped, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
 import { photoOf } from './photos';
-import { addVacant, buildPortfolio, catalog, fileList, freshenLists, inTurnover, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
+import { addProgress, addVacant, buildPortfolio, catalog, fileList, freshenLists, inTurnover, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
 
 /** Rentvine object type of a bill (its attached invoices are listed under it). */
 const BILL_TYPE = '5';
@@ -64,6 +65,8 @@ export interface PortalDeps {
   /** Showings of a home on the market (RentEngine), and the days an empty one was checked (zInspector). */
   showings?: ShowingsReader | null;
   walks?: WalksReader | null;
+  /** The staff platform: progress, inspections, lead stages and its rent (null: not set up). */
+  platform?: Platform | null;
   /** A repair's photos in Property Meld, for staff to choose from. */
   meldFiles?: MeldFiles | null;
   /** Our public address, for the Claude connector. */
@@ -242,7 +245,8 @@ export function portalRoutes(deps: PortalDeps) {
           return { all, last, data: await buildPortfolio(api, all, portfolioId, deps.estimate, deps.melds ?? null, { county: deps.county ?? null, before, now: now() }) };
         });
         // Showings and visits come from other tools: nothing of Rentvine's waits for them.
-        const data = await addVacant(read.data, read.all, { showings: deps.showings ?? null, walks: deps.walks ?? null, before: read.last, now: now() });
+        const vacant = await addVacant(read.data, read.all, { showings: deps.showings ?? null, walks: deps.walks ?? null, before: read.last, now: now() });
+        const data = await addProgress(vacant, { platform: deps.platform ?? null, before: read.last, again: force, now: now() });
         await sql`UPDATE portal_snapshot SET state = 'ready', data = ${sql.json(data as never)}, fetched_at = now(), error = NULL WHERE portfolio_id = ${portfolioId}`;
       } catch (err) {
         const msg = err instanceof Error ? err.message.slice(0, 200) : 'Rentvine could not be read.';
@@ -787,7 +791,7 @@ export function portalRoutes(deps: PortalDeps) {
   });
 
   // ── Lead pages ──────────────────────────────────────────────────────────
-  mountLeads(app, { sql, county: deps.county ?? null, estimate: deps.estimate, streetView: deps.streetView ?? null, sendQuestion: deps.sendQuestion ?? null, now, limited, audit, json, ip: getClientIp });
+  mountLeads(app, { sql, platform: deps.platform ?? null, county: deps.county ?? null, estimate: deps.estimate, streetView: deps.streetView ?? null, sendQuestion: deps.sendQuestion ?? null, now, limited, audit, json, ip: getClientIp });
   const claude = connector({ sql, county: deps.county ?? null, estimate: deps.estimate, now, limited, audit, json, ip: getClientIp, isStaff, site: deps.site ?? 'https://wgcassetguide.com' });
   claude.mountConsent(app);
 

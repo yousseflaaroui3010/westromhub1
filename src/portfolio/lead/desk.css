@@ -14,6 +14,10 @@
 .lx-lead-head h3 { margin: 0; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
 .lx-lead-head > div { min-width: 0; }
 .lx-lead.is-warm .lx-lead-head em { background: #2a6e4c; }
+.lx-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; font-size: 14.5px; color: #66635b; }
+.lx-stage b { padding: 4px 11px; border-radius: 999px; background: #e3ebf5; color: #1d3557; font-size: 13.5px; font-weight: 700; }
+.lx-stage b.is-won { background: #dcebe1; color: #1f5e3f; }
+.lx-stage b.is-over { background: rgba(22, 23, 26, 0.07); color: #55524b; }
 .lx-log span { overflow-wrap: anywhere; }
 .lx-desk .lx-maker { margin-top: 0; }
 .lx-desk .lx-maker.is-inside { margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--rule); }

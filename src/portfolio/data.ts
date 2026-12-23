@@ -41,6 +41,16 @@ export interface Listing {
 }
 export interface Bid { work: string; vendor: string; cents: number; on: string }
 /** Staff only: what there is to choose from for an empty home's owner. */
+/** One part of a turnover as an owner reads it: never staff's own stage names. `tasks`: done so far; how many are to come is not known. */
+export interface ProgressStep { floor: 'moveout' | 'ready' | 'market' | 'movein'; number: number | null; of: number | null; tasks: number; opened: string | null; closed: string | null; lastDone: string | null }
+/** Null: not known now. `unsure`: records that may be this home's and were left out. */
+export interface ToolsUnit {
+  label: string | null; at: number; unsure: number;
+  steps: { type: string; stage: string | null; number: number | null; of: number | null; opened: string | null; closed: string | null; done: number; open: number }[] | null;
+  tasks: { list: string | null; status: string | null; done: string | null; subsDone: number; subsOpen: number }[] | null;
+  inspections: { kind: string | null; on: string }[] | null;
+}
+
 export interface Desk {
   live: boolean; showings: boolean; visits: boolean;
   comments: { unit: string; label: string | null; key: string; on: string | null; text: string; shown: boolean }[];
@@ -101,6 +111,10 @@ export interface Home {
   visits?: string[];
   bids?: Bid[];
   desk?: Desk;
+  /** A real home's steps and inspections, from the staff platform (by unit; `label` only with several). */
+  progress?: { label: string | null; steps: ProgressStep[]; inspections: { kind: string | null; on: string }[] }[];
+  /** Staff's side: what the tools say, in their own words. */
+  tools?: { live: boolean; units: ToolsUnit[] };
   workOrders: WorkOrder[];
   /** A turnover's files (real homes), labelled by kind: the move-out walk, photos, the deposit letter, invoices. */
   files?: { label: string; kind: string; date: string | null; href: string }[];

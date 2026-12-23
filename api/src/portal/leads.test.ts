@@ -81,6 +81,7 @@ describe('making a page', () => {
     let sql: Sql;
     let app: ReturnType<typeof createApp>;
     const mails: QuestionMail[] = [];
+    const rentAsked: object[] = [];
     let clock = Date.parse('2026-12-22T12:00:00Z');
     const STAFF = 'wg_portal=staff-token', OWNER = 'wg_portal=owner-token';
     beforeAll(async () => {
@@ -95,6 +96,8 @@ describe('making a page', () => {
         portal: {
           sql, warm: false, now: () => clock, rentvine: async () => null, estimate: async () => ({ low: 2391, high: 2453 }), sendCode: null,
           county, sendQuestion: async (m) => { mails.push(m); },
+          platform: { home: async () => null, rent: async (q) => { rentAsked.push(q); return { cents: 202_500, lowCents: 195_000, highCents: 235_000, homes: 4 }; },
+            stages: async (emails) => emails.map((e) => (e === 'stage@example.com' ? { stage: 'Working', state: 'active', lastContact: '2026-12-20', link: null } : e ? null : undefined)) },
         },
       });
     });
@@ -107,6 +110,24 @@ describe('making a page', () => {
     /** What the desk does: read the page, then change it. */
     const change = async (lead: string, body: object, q = '') => post(`/leads/${lead}`, { version: (await onDesk(lead, q)).version, ...body }, STAFF);
     const make = (o: object = {}) => json(post('/leads', { name: 'Pat Example', home: HOME, ...o }, STAFF));
+    it("tells staff where the lead stands in LeadSimple, and nobody else", async () => {
+      const { id } = await make({ email: 'stage@example.com' });
+      const row = await onDesk(id);
+      expect(row.stage).toEqual({ stage: 'Working', state: 'active', lastContact: '2026-12-20', link: null });
+      expect(await (await get(`/lead/${row.token}`, STAFF)).text()).not.toMatch(/Working|stage/);
+      await change(id, { status: 'closed' });
+    });
+
+    it("asks the staff platform's rent for a whole address only, for staff only", async () => {
+      const home = { address: '9 Sample Rd', city: 'Fort Worth', zip: '76137', beds: '3', baths: '2', sqft: '1500' };
+      expect((await post('/leads/rent', home)).status).toBe(401);
+      expect((await post('/leads/rent', home, OWNER)).status).toBe(403);
+      expect(await json(post('/leads/rent', home, STAFF))).toEqual({ rent: { cents: 202_500, lowCents: 195_000, highCents: 235_000, homes: 4 } });
+      expect(rentAsked).toEqual([{ address: '9 Sample Rd, Fort Worth, TX 76137', zip: '76137', beds: 3, baths: 2, sqft: 1500 }]);
+      for (const x of [{ address: 'Sample Rd' }, { city: '' }, { zip: '761' }, { beds: '' }]) expect(await json(post('/leads/rent', { ...home, ...x }, STAFF)), JSON.stringify(x)).toEqual({ rent: null });
+      expect(rentAsked).toHaveLength(1);
+    });
+
     const price = (index: number, fast = 230_000, wait = 240_000) => ({ index, fast: { rentCents: fast, days: 18 }, wait: { rentCents: wait, days: 30 } });
     const OAK = { ...HOME, address: '12 Oak Ln', city: 'Fort Worth', zip: '76179' };
     let token = '';
@@ -335,8 +356,8 @@ describe('making a page', () => {
       await lead(9, { name: 'Long Ago' }, { at: new Date(clock - 31 * 86_400_000) });
       const list = async () => (await json(get('/leads/new', STAFF))).leads as Any[];
       expect(await list()).toEqual([
-        { id: a, at: new Date(at.getTime() - 1000).toISOString(), name: 'Ann Owner', email: 'ann@example.com', phone: '+18175550100', zip: '76248', sqft: 1985, beds: 5, estimate: { low: 2391, high: 2453 }, pageId: null },
-        { id: b, at: new Date(at.getTime() - 2000).toISOString(), name: null, email: 'who@example.com', phone: null, zip: '76248', sqft: 1985, beds: null, estimate: { low: 1800, high: 1950 }, pageId: null },
+        { id: a, at: new Date(at.getTime() - 1000).toISOString(), name: 'Ann Owner', email: 'ann@example.com', phone: '+18175550100', zip: '76248', sqft: 1985, beds: 5, estimate: { low: 2391, high: 2453 }, pageId: null, stage: null },
+        { id: b, at: new Date(at.getTime() - 2000).toISOString(), name: null, email: 'who@example.com', phone: null, zip: '76248', sqft: 1985, beds: null, estimate: { low: 1800, high: 1950 }, pageId: null, stage: null },
         expect.objectContaining({ id: c, name: 'Undelivered Person' }),
       ]);
 

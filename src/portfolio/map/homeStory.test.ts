@@ -201,4 +201,28 @@ describe('a real home in turnover, from Rentvine facts', () => {
     const ms = storyFor(h, today, true).milestones.filter((m) => m.floor === 'market');
     expect(ms.map((m) => [m.title, m.date])).toEqual([['Listed', undefined], ['No showings, no applications', undefined]]);
   });
+
+  it('tells our own steps in counts, and never that a closed part went well', () => {
+    const h = structuredClone(byAddr('1100 Pecan Grove Ln')); // getting ready
+    const step = { floor: 'ready' as const, number: 3, of: 7, tasks: 4, opened: '2026-11-02', closed: null as string | null, lastDone: '2026-11-13' };
+    h.units = [h.units.find((u) => !u.lease)!];
+    h.progress = [{ label: null, steps: [step], inspections: [{ kind: 'MOVE_OUT', on: '2026-11-01' }] }];
+    const of = () => storyFor(h, today, true).milestones;
+    expect(of()).toContainEqual({ floor: 'ready', state: 'now', title: '4 tasks done so far', date: '2026-11-13', note: 'Stage 3 of 7.' });
+    expect(of()).toContainEqual({ floor: 'moveout', state: 'done', title: 'Move-out inspection done', date: '2026-11-01' });
+    h.progress[0].steps = [{ ...step, closed: '2026-11-14', tasks: 1 }];
+    expect(of()).toContainEqual({ floor: 'ready', state: 'done', title: '1 task done', date: '2026-11-13', note: undefined });
+    h.progress[0].steps = [{ ...step, tasks: 0, number: null, of: null }];
+    expect(of().filter((m) => /tasks? done|has started/.test(m.title))).toEqual([]);
+    // Work we still do on a floor the home has left: what was done, not "stage 3 of 7".
+    h.progress[0].steps = [{ ...step, floor: 'moveout' }];
+    expect(of()).toContainEqual({ floor: 'moveout', state: 'done', title: '4 tasks done', date: '2026-11-13', note: undefined });
+  });
+
+  it('shows a lived-in home its inspections, without naming a renewal', () => {
+    const h = structuredClone(byAddr('412 Larkspur Bend'));
+    h.progress = [{ label: null, steps: [], inspections: [{ kind: 'RENEWAL', on: '2026-10-02' }, { kind: 'MOVE_IN', on: '2025-08-01' }] }];
+    const ms = storyFor(h, today, true).milestones.filter((m) => /inspect/i.test(m.title));
+    expect(ms.map((m) => [m.floor, m.title, m.date])).toEqual([['lived', 'Move-in inspection done', '2025-08-01'], ['lived', 'We inspected the home', '2026-10-02']]);
+  });
 });

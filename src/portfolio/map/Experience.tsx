@@ -15,6 +15,7 @@ import { ResourcesArea } from './ResourcesArea';
 import { TeamArea, type AskApi } from './TeamArea';
 import { HomeFacts } from './HomeFacts';
 import type { ChoosePhotos } from './RepairPhotos';
+import { ProgressDesk } from './ProgressDesk';
 import { VacantDesk } from './VacantDesk';
 import { buildStations } from './stations';
 
@@ -97,6 +98,7 @@ export function Experience({ portfolio, perms, firstName, people, access, ask, d
               </div>
               <HomeFacts home={turning} portfolio={portfolio} perms={perms} />
               {repairPhotos && turning.desk && <VacantDesk key={`d-${turning.id}`} home={turning} choose={repairPhotos} />}
+              {repairPhotos && turning.tools && <ProgressDesk key={`p-${turning.id}`} home={turning} choose={repairPhotos} />}
               <div className="mx-embed is-navy"><StoryChapter story={storyFor(turning, today, !!portfolio.real, { melds: portfolio.care?.meldsSetUp ? portfolio.care.melds : undefined })} today={today} /></div>
             </>
           )}

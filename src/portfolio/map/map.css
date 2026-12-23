@@ -330,6 +330,8 @@ a.mx-row:hover { background: rgba(22, 23, 26, 0.03); }
 .mx-vd .mx-rp-show { width: 100%; padding: 9px 0; align-items: flex-start; font-weight: 500; line-height: 1.45; }
 .mx-vd .mx-rp-show > .mx-vd-words { display: block; place-items: normal; width: auto; height: auto; border: 0; background: none; color: var(--ink); text-align: left; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mx-vd-words small { display: block; margin-top: 2px; font-size: 13px; color: #5e3d0b; }
+.mx-vd-row { padding: 9px 0; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.mx-vd > .mx-vd-wide { grid-column: 1 / -1; margin: 0; }
 .mx-vd .mx-btn { margin-top: 12px; min-height: 44px; }
 .mx-vd-bid { display: flex; align-items: center; gap: 6px; }
 .mx-vd-del { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #5e3d0b; }

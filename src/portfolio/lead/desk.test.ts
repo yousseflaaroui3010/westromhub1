@@ -6,8 +6,7 @@ import { LeadExtras, type ExtraActions } from './LeadExtras';
 import {
   MAX_REPORT, alreadySay, arrange, checkReport, cityNote, extraSay, readsAsVideo, draftOf, factsNow, factsOf, isTheirs, priceFacts, webFacts, whyNot, formOf, leadOption, madeSay, offeredEmail, oddPrice, pageOf, pageWith, phoneSay, pricesBody, readFacts, readPrices, samePage, sorted, startPrices,
   stateOf, telOf, typedPlace, websiteLeads, websiteLine, whatChanged, withZip,
-  type CountyHome, type LeadHomeRow, type LeadRow, type NewLead,
-} from './desk';
+  type CountyHome, type LeadHomeRow, type LeadRow, type NewLead, rentAsk, stageWord } from './desk';
 import type { Opened } from './lead';
 
 // Invented people and homes only.
@@ -272,5 +271,17 @@ describe('adding a sales report and a video', () => {
     expect(whatChanged(page('a', { report, video }), page('a', { report }))).toContain('the video was removed');
     // A price form open meanwhile keeps what was typed: the homes and prices are the same.
     expect(samePage(page('a'), page('a', { report }))).toBe(true);
+  });
+});
+
+describe('where a lead stands', () => {
+  const at = (stage: string, state: string) => stageWord({ stage, state, lastContact: null, link: null });
+  it("uses Jon's words for LeadSimple's stages", () => {
+    expect([at('New Lead', 'active'), at('Working', 'active'), at('Working - Slow Burn Lead', 'active'), at('New Client', 'won'), at('Lost - Pricing', 'lost')]).toEqual(['New Lead', 'Working', 'Slow burn', 'Signed', 'Lost - Pricing']);
+  });
+  it('asks a rent only for a whole address', () => {
+    const f = { address: '9 Sample Rd', city: 'Fort Worth', zip: '76137', beds: '3', baths: '', sqft: '1,500' };
+    expect(rentAsk(f)).toEqual({ address: '9 Sample Rd', city: 'Fort Worth', zip: '76137', beds: '3', baths: null, sqft: '1500' });
+    for (const x of [{ address: '9 Sa' }, { city: '' }, { zip: '7613' }, { beds: '' }]) expect(rentAsk({ ...f, ...x }), JSON.stringify(x)).toBeNull();
   });
 });
