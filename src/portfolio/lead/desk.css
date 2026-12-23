@@ -54,6 +54,16 @@
 .lx-said svg { flex: none; margin-top: 3px; color: var(--mx-rv); }
 .lx-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; border-top: 1px solid var(--rule); padding-top: 6px; }
 .lx-contact .mx-link { overflow-wrap: anywhere; }
+.lx-extras { border-top: 1px solid var(--rule); padding: 6px 0; }
+:is(.lx-note, .lx-log) + .lx-extras { margin-top: 14px; }
+.lx-extra { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 52px; }
+.lx-extra > svg { color: var(--ink-2); }
+.lx-extra-what b { display: block; font-size: 15px; }
+.lx-extra-what small { display: block; font-size: 14px; color: var(--ink-2); }
+.lx-extra-do { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.lx-extra .lx-sure { grid-column: 2 / -1; }
+.lx-extras > .lx-bad { margin: 4px 0 8px 30px; }
+.lx-email.is-link { margin-left: 30px; border-top: 0; padding-top: 4px; }
 .lx-change { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 0 20px; padding: 2px 16px; border-radius: 14px; background: var(--paper); }
 .lx-lead-foot .mx-link svg { transition: rotate 0.2s; }
 .lx-lead-foot svg.is-up { rotate: 180deg; }
@@ -69,6 +79,8 @@
 .lx-lead-foot svg { flex: none; }
 
 @media (max-width: 760px) {
+  .lx-extra-do { grid-column: 2 / -1; }
+  .lx-extra { padding-top: 6px; }
   .lx-panel .mx-edit { grid-template-columns: 1fr 1fr; }
   .lx-panel .mx-edit-field:not(.is-short) { grid-column: 1 / -1; }
   .lx-desk .lx-lead { padding: 18px 16px; }

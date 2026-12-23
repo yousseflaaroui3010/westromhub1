@@ -1,6 +1,7 @@
 import type { Home } from '../data';
 import type { AskTopic } from '../map/TeamArea';
 import type { Nearby } from '../near';
+import { fmtDate } from '../ui';
 
 /*
  * A lead's page: what a home would rent for,
@@ -21,7 +22,18 @@ const $ = (n: number) => Math.round(n * 100);
 export interface Speed { rentCents: number; days: number }
 /** Null: not known, so not shown. */
 export interface LeadHome { home: Home; ownedSince: number | null; countyValueCents: number | null; stories: number | null; pool: boolean | null; fast: Speed; wait: Speed; nearby: Nearby[]; /** The street picture, when there may be one. */ photo?: string }
-export interface Lead { key: string; name: string; first: string; homes: LeadHome[] }
+export type VideoSite = 'loom' | 'youtube' | 'vimeo';
+export interface Video { site: VideoSite; id: string; hash: string | null }
+/** `report`: the sales report staff made for this lead, and where it opens. `video`: 'sample' in the demo, which has none to play. */
+export interface Lead { key: string; name: string; first: string; homes: LeadHome[]; report?: { added: string; href: string } | null; video?: Video | 'sample' | null }
+
+/** The player's address, written by us from the video's number. The web server allows these three and no other (nginx.conf.template). Nothing starts by itself. */
+export function playerOf(v: Video): string {
+  const id = encodeURIComponent(v.id);
+  if (v.site === 'loom') return `https://www.loom.com/embed/${id}`;
+  if (v.site === 'youtube') return `https://www.youtube-nocookie.com/embed/${id}`;
+  return `https://player.vimeo.com/video/${id}?dnt=1${v.hash ? `&h=${encodeURIComponent(v.hash)}` : ''}`;
+}
 
 const near = (rows: [number, number, number, number][]): Nearby[] => rows.map(([days, rent, sqft, beds]) => ({ days, rentCents: $(rent), sqft, beds }));
 const home = (h: Pick<Home, 'id' | 'address' | 'city' | 'zip' | 'style' | 'palette' | 'beds' | 'baths' | 'sqft' | 'yearBuilt'>, rent: number): Home => ({
@@ -31,7 +43,7 @@ const home = (h: Pick<Home, 'id' | 'address' | 'city' | 'zip' | 'style' | 'palet
 
 export const LEADS: Lead[] = [
   {
-    key: 'priya', name: 'Priya Shah', first: 'Priya', homes: [
+    key: 'priya', name: 'Priya Shah', first: 'Priya', report: { added: '2026-11-13', href: '/demo/sales-report.pdf' }, video: 'sample', homes: [
       {
         home: home({ id: 'lead-a', address: '1806 Prairie Rose Dr', city: 'Haslet', zip: '76052', style: 'twostory', palette: 3, beds: 4, baths: 2.5, sqft: 2390, yearBuilt: 2013 }, 2650),
         ownedSince: 2016, countyValueCents: $(398_400), stories: 2, pool: false,
@@ -132,6 +144,11 @@ export const PAPERS: Paper[] = [
   { key: 'benefits', name: 'Resident benefits', line: 'What your tenant gets with the lease.', pages: 2, href: link('R4bOOXo2_8') },
   { key: 'brochure', name: 'Our brochure', line: 'Westrom Group on one page.', pages: 1, href: link('IfwESdmO0t') },
 ];
+
+/** The report staff added for them, as one more paper. A new one on another day is a new paper, not one they have read. */
+export const reportPaper = (r: NonNullable<Lead['report']>): Paper => ({ key: `report-${r.added}`, name: 'Sales report for your home', line: `Added ${fmtDate(r.added, { month: 'long', day: 'numeric', year: 'numeric' })}.`, href: r.href });
+/** What the Papers stop says on the map. */
+export const papersSay = (l: Pick<Lead, 'report' | 'video'>) => (l.report && l.video ? 'Report and video' : l.report ? 'Your sales report' : l.video ? 'A video for you' : `${PAPERS.length}, all one click`);
 
 /** Jon's own sentence, word for word: it goes with every rent estimate. */
 export const RESERVE = 'I do want to reserve the right to adjust my opinion up or down once we’re able to walk the property in person and get a better feel for the condition, finishes, layout, and overall presentation.';
@@ -311,6 +328,7 @@ export function callNote(log: Opened[]): string {
   const asked = last('question', 'person');
   if (asked) return `Start with their question: “${asked.label}”`;
   if (last('paper', 'agreement')) return 'They opened the agreement. Ask what is unclear.';
+  if (log.some((o) => o.kind === 'paper' && o.key.startsWith('report-'))) return 'They opened the sales report. Ask what they think of it.';
   if (last('page', 'start')) return 'They looked at how it starts. Offer a date.';
   const price = last('price');
   if (price) return `They are weighing ${price.label}. Walk them through the first year.`;

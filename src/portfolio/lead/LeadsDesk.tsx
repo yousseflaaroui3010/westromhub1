@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, Copy } from 'lucide-react';
-import { call } from '../api';
+import { call, upload, type Result } from '../api';
 import { Frame, type MenuItem } from '../Frame';
 import { fmtDate, money, reducedMotion } from '../ui';
-import { LeadCard } from './LeadCard';
+import { LeadCard, Sure } from './LeadCard';
+import { LeadExtras } from './LeadExtras';
 import { Alarm, FixHome, FromWebsite, Maker, PriceFields, oops, type Made, type Oops, type Shared } from './LeadMaker';
 import {
-  STATE_WORD, alreadySay, arrange, formOf, isEmail, madeSay, offeredEmail, oddPrice, pageOf, phoneSay, pricesBody, readPrices, samePage, stateOf, telOf, whatChanged,
+  STATE_WORD, alreadySay, arrange, extraSay, formOf, isEmail, madeSay, offeredEmail, oddPrice, pageOf, phoneSay, pricesBody, readPrices, samePage, stateOf, telOf, whatChanged,
   type LeadHomeRow, type LeadRow, type NewLead, type PriceForm, type State, type Wrong,
 } from './desk';
 import '../map/map.css';
@@ -169,10 +170,11 @@ function Row({ lead, now, phone, told, shared, say, onClosed }: { lead: LeadRow;
 
   const shut = () => { setDoing(null); setError(null); };
   /** Every change goes out with the version on screen. Someone was faster: nothing is saved, and the card shows what is there now. */
-  const change = async (body: object, after: () => void) => {
-    if (busy) return;
+  const change = (body: object, after: () => void) => send(() => call(`/leads/${lead.id}`, { version: lead.version, ...body }), after);
+  const send = async (go: () => Promise<Result<unknown>>, after: () => void) => {
+    if (busy) return false;
     setBusy(true); setError(null);
-    const r = await call<{ status: string; version: number }>(`/leads/${lead.id}`, { version: lead.version, ...body });
+    const r = await go();
     if (r.ok) { setDoing(null); setMore(false); await reload(); after(); } else {
       // No answer can also mean saved: what is there now decides, and the version stops a second save.
       const fresh = r.code === 'changed' || r.status === 404 || !r.status ? await reload() : null;
@@ -183,7 +185,10 @@ function Row({ lead, now, phone, told, shared, say, onClosed }: { lead: LeadRow;
       if (r.code === 'changed' && !pricing) setDoing(null);
     }
     setBusy(false);
+    return r.ok;
   };
+  const extra = (what: 'report' | 'video', did: 'on' | 'off', go: () => Promise<Result<unknown>>) => send(go, () => say(extraSay(first, what, did, state), state));
+  const base = `/leads/${lead.id}`, version = lead.version;
   const offered = offeredEmail(lead.opened, lead.email);
   const saveEmail = (email: string) => change({ email }, () => say(email ? 'The email is saved.' : 'The email was taken off.', state));
   const openWord = state === 'draft' ? 'Check the prices and open' : 'Open it again';
@@ -209,6 +214,12 @@ function Row({ lead, now, phone, told, shared, say, onClosed }: { lead: LeadRow;
         </p>
       )}
       {offered && doing !== 'email' && <p className="lx-muted">With a question they gave <b>{offered}</b>. <button type="button" className="mx-link" disabled={busy} onClick={() => void saveEmail(offered)}>{lead.email ? 'Use this one instead' : 'Save it as their email'}</button></p>}
+      <LeadExtras name={lead.name} report={lead.report} video={lead.video} see={open || state === 'draft' ? `/api/portal/lead/${lead.token}/report` : undefined} act={{
+        busy, open: state !== 'closed',
+        onReport: (f) => extra('report', 'on', () => upload(`${base}/report?version=${version}`, f, 'application/pdf')),
+        onVideo: (link) => extra('video', 'on', () => call(`${base}/video`, { version, link })),
+        onRemove: (what) => extra(what, 'off', () => (what === 'report' ? call(`${base}/report/remove`, { version }) : call(`${base}/video`, { version, link: null }))),
+      }} />
       {pricing && (
         <Pinned lead={{ ...lead, status: state }} hold={busy} onCancel={shut}>
           <Pricing homes={lead.homes} busy={busy} button={open ? 'Save the prices' : 'Prices are right, open the page'} onCancel={shut}
@@ -247,12 +258,6 @@ function Row({ lead, now, phone, told, shared, say, onClosed }: { lead: LeadRow;
       </div>
     </LeadCard>
   );
-}
-
-function Sure({ text, yes = 'Close it', busy, onYes, onNo }: { text: string; yes?: string; busy: boolean; onYes: () => void; onNo: () => void }) {
-  const no = useRef<HTMLButtonElement>(null);
-  useEffect(() => { no.current?.focus(); }, []);
-  return <span className="lx-sure" role="group" aria-label={text}>{text} <button type="button" className="mx-link" disabled={busy} onClick={onYes}>{busy ? 'One moment' : yes}</button> <button ref={no} type="button" className="mx-link" disabled={busy} onClick={onNo}>Keep it</button></span>;
 }
 
 function EmailForm({ email, busy, onSave, onCancel }: { email: string | null; busy: boolean; onSave: (email: string) => void; onCancel: () => void }) {

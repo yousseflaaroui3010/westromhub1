@@ -4,13 +4,14 @@ import { Phone } from 'lucide-react';
 import { Frame } from '../Frame';
 import { call } from '../api';
 import { LeadExperience, type LeadSent, type LiveLead } from './LeadExperience';
-import { OFFICE, askBody, failure, type Lead, type Person, type Speed } from './lead';
+import { OFFICE, askBody, failure, type Lead, type Person, type Speed, type Video } from './lead';
 import type { Nearby } from '../near';
 
 /** What GET /api/portal/lead/:token answers (api/src/portal/leads.ts publicLead). */
 interface Answer {
   name: string; first: string; status: 'draft' | 'open'; emailHint: string | null; staff: boolean; picture: boolean; canSend: boolean;
   team: Person[];
+  report: { added: string } | null; video: Video | null;
   homes: {
     address: string; city: string; zip: string; county: string | null; beds: number | null; baths: number | null; sqft: number | null; yearBuilt: number | null; pool: boolean | null;
     valueCents: number | null; ownedSince: number | null; fast: Speed; wait: Speed; nearby: Nearby[];
@@ -19,7 +20,7 @@ interface Answer {
 
 function toLead(token: string, a: Answer): Lead {
   return {
-    key: token, name: a.name, first: a.first,
+    key: token, name: a.name, first: a.first, report: a.report && { added: a.report.added, href: `/api/portal/lead/${token}/report` }, video: a.video,
     homes: a.homes.map((h, i) => ({
       home: {
         id: `${token}-${i}`, address: h.address, city: h.city, zip: h.zip, county: h.county ?? '',

@@ -246,6 +246,8 @@ describe('portal pure parts', () => {
     const accountant = viewFor(data, 'accountant', now);
     expect(accountant.homes).toEqual([]);
     expect(accountant.statements).toHaveLength(1);
+    // The days it covers: the page's own statement compares itself with exactly the same month only.
+    expect(accountant.statements[0]).toMatchObject({ from: '2026-10-01', to: '2026-10-31' });
     expect(JSON.stringify(accountant)).not.toContain('Jordan');
     expect(JSON.stringify(accountant)).not.toContain('Sam');
 
@@ -279,7 +281,7 @@ describe.skipIf(!url)('portal over HTTP', () => {
 
   beforeAll(async () => {
     sql = postgres(url as string, { max: 2, onnotice: () => {} });
-    await sql.unsafe('DROP TABLE IF EXISTS portal_repair_photo, portal_visitor_comment, portal_bid, portal_team, portal_question, portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
+    await sql.unsafe('DROP TABLE IF EXISTS portal_lead_report, portal_repair_photo, portal_visitor_comment, portal_bid, portal_team, portal_question, portal_ledger, portal_streetview, portal_photo, portal_audit, portal_snapshot, portal_cache, portal_code, portal_invite, portal_session, portal_member, portal_user CASCADE');
     await migrate(sql);
     await sql`TRUNCATE pw_record`; // another test file's Propertyware homes
     app = createApp({

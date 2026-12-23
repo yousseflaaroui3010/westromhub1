@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Check, CircleHelp, FileText, House, Phone, Tag, UserRound } from 'lucide-react';
 import { WARM_MS, telOf } from './desk';
 import { callNote, type Opened } from './lead';
@@ -36,4 +36,11 @@ export function LeadCard({ id, name, line, log, now, state, phone, children }: {
       {children}
     </li>
   );
+}
+
+/** A step that cannot be taken back, asked once more. */
+export function Sure({ text, yes = 'Close it', busy, onYes, onNo }: { text: string; yes?: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const no = useRef<HTMLButtonElement>(null);
+  useEffect(() => { no.current?.focus(); }, []);
+  return <span className="lx-sure" role="group" aria-label={text}>{text} <button type="button" className="mx-link" disabled={busy} onClick={onYes}>{busy ? 'One moment' : yes}</button> <button ref={no} type="button" className="mx-link" disabled={busy} onClick={onNo}>Keep it</button></span>;
 }

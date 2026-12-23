@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Check, ChevronRight, Clock, FileText, Info, Phone, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, Clock, FileText, Info, Phone, Play, Search, X } from 'lucide-react';
 import type { AskTopic, Sent } from '../map/TeamArea';
 import { BlobReveal, HouseArt, HouseBlueprint } from '../HouseArt';
 import { greeting } from '../map/Experience';
@@ -8,7 +8,7 @@ import { MapShell } from '../map/MapShell';
 import { HUES, type Station, type StationKey } from '../map/stations';
 import { money } from '../ui';
 import {
-  ANSWERS, DEMO_TEAM, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askSaid, at, callWords, compare, firstVisit, firstYear, keepEmail, month, myEmail, officeOf, openedBy, personFor, personOf, plan, priceName, record, whenSettled,
+  ANSWERS, DEMO_TEAM, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askSaid, at, callWords, compare, firstVisit, firstYear, keepEmail, month, myEmail, officeOf, openedBy, papersSay, personFor, personOf, plan, playerOf, priceName, record, reportPaper, whenSettled,
   type Answer, type AskSaid, type Lead, type LeadHome, type Paper, type Person, type Source, type Speed, type Topic, type Who,
 } from './lead';
 import { Face } from '../map/Face';
@@ -83,7 +83,7 @@ let picked = false;
 export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; index: number; onHome: (i: number) => void; live?: LiveLead }) {
   const h = lead.homes[index];
   const team = live?.team ?? DEMO_TEAM;
-  const several = lead.homes.length > 1;
+  const several = lead.homes.length > 1, { report, video } = lead;
   const [params] = useSearchParams();
   const [t, setT] = useState(0);
   const [rooms, setRooms] = useState<Rooms>('ask');
@@ -106,12 +106,13 @@ export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; inde
       s('homes', 'Your home', factsOf(h).length ? 'What we found' : 'Tell us about it'),
       s('rent', 'Your rent', `${money(at(h, 0).rentCents)} to ${money(at(h, 1).rentCents)}`),
       s('keep', 'What you keep', `${money(kept)} at ${money(pick.rentCents)}`),
-      s('papers', 'Papers', `${PAPERS.length}, all one click`),
+      // Something new for them there marks the stop as not seen yet.
+      { ...s('papers', 'Papers', papersSay(lead)), newsKey: [h.home.id, ...(report || video ? [report?.added, video && (video === 'sample' ? video : video.id)] : [])].join(':') },
       s('team', 'Your team', 'Who does what'),
       s('ask', 'Ask', 'Straight answers'),
       s('start', 'How it starts', 'From yes to rented'),
     ];
-  }, [h, kept, pick.rentCents]);
+  }, [h, kept, pick.rentCents, lead, report, video]);
 
   // The stop takes the focus when it opens; its button on the map gets it back.
   const open = useRef<StationKey | null>(null);
@@ -148,7 +149,7 @@ export function LeadExperience({ lead, index, onHome, live }: { lead: Lead; inde
             {st.key === 'homes' && <HomeStop h={h} rooms={rooms} onRooms={setRooms} log={log} />}
             {st.key === 'rent' && <RentStop h={h} t={t} onT={setT} log={log} team={team} />}
             {st.key === 'keep' && <KeepStop pick={pick} name={priceName(t)} team={team} />}
-            {st.key === 'papers' && <PapersStop lead={lead.key} onRead={readPaper} />}
+            {st.key === 'papers' && <PapersStop lead={lead} onRead={readPaper} onPlay={() => log({ kind: 'paper', key: 'video', label: 'The video you added' })} />}
             {st.key === 'team' && <TeamStop team={team} log={log} />}
             {st.key === 'ask' && <AskStop lead={lead.key} about={several ? street(h) : null} team={team} log={log} onRead={readPaper} live={live} />}
             {st.key === 'start' && <StartStop pick={pick} name={priceName(t)} team={team} onRead={readPaper} />}
@@ -299,8 +300,8 @@ function KeepStop({ pick, name, team }: { pick: Speed; name: string; team: Perso
 
 /* ---------------- Papers ---------------- */
 
-function PapersStop({ lead, onRead }: { lead: string; onRead: (p: Paper) => void }) {
-  const [read, setRead] = useState(() => new Set(openedBy(lead).filter((o) => o.kind === 'paper').map((o) => o.key)));
+function PapersStop({ lead, onRead, onPlay }: { lead: Lead; onRead: (p: Paper) => void; onPlay: () => void }) {
+  const [read, setRead] = useState(() => new Set(openedBy(lead.key).filter((o) => o.kind === 'paper').map((o) => o.key)));
   const row = (p: Paper) => (
     <li key={p.key}>
       <a href={p.href} target="_blank" rel="noopener" onClick={() => { onRead(p); setRead((s) => new Set(s).add(p.key)); }}>
@@ -313,11 +314,33 @@ function PapersStop({ lead, onRead }: { lead: string; onRead: (p: Paper) => void
   );
   return (
     <section>
+      {(lead.report || lead.video) && (
+        <>
+          <h3 className="mx-sheet-h">Made for you</h3>
+          <div className="lx-own">
+            {lead.video && <VideoCard video={lead.video} onPlay={onPlay} />}
+            {lead.report && <ul className="lx-papers is-own">{row(reportPaper(lead.report))}</ul>}
+          </div>
+        </>
+      )}
       <h3 className="mx-sheet-h">Start with these</h3>
       <ul className="lx-papers is-first">{PAPERS.filter((p) => p.first).map(row)}</ul>
       <h3 className="mx-sheet-h">When you want more</h3>
       <ul className="lx-papers">{PAPERS.filter((p) => !p.first).map(row)}</ul>
     </section>
+  );
+}
+
+/** The video staff recorded. Nothing is asked of the video site before the person presses. */
+function VideoCard({ video, onPlay }: { video: NonNullable<Lead['video']>; onPlay: () => void }) {
+  const [on, setOn] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => { if (on) frame.current?.focus(); }, [on]);
+  if (on && video !== 'sample') return <iframe ref={frame} className="lx-video" src={playerOf(video)} title="A video from Westrom Group" allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen />;
+  return (
+    <button type="button" className="lx-video" aria-disabled={on} onClick={() => { if (on) return; setOn(true); onPlay(); }}>
+      {on ? <b role="status">In this demo there is no video. On a real page it plays here.</b> : <><span className="lx-play"><Play size={26} aria-hidden="true" /></span><b>Watch the video</b><small>From Westrom Group, for you</small></>}
+    </button>
   );
 }
 

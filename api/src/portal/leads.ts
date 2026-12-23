@@ -21,6 +21,8 @@ import { apiError, logFailure } from '../http/errors';
 import { askNow, asTyped, isTopic, teamOf, type QuestionSender } from './ask';
 import type { County, CountyRecord, FoundHome } from './county';
 import { normEmail } from './crypto';
+import { mountLeadExtras, type LeadVideo } from './leadExtras';
+import { texasDay } from './meld';
 import { rentsNear, shownNear, type NearRent } from './nearby';
 import { photoOf } from './photos';
 import type { Estimator, Lists } from './rentvine';
@@ -37,7 +39,7 @@ export interface LeadHomeRow {
   beds: number | null; baths: number | null; sqft: number | null; yearBuilt: number | null; pool: boolean | null;
   valueCents: number | null; ownedSince: number | null; fast: Speed; wait: Speed; nearby: NearRent[]; sheet: Sheet | null;
 }
-export interface LeadRow { id: string; token: string; name: string; email: string | null; homes: LeadHomeRow[]; status: 'draft' | 'open' | 'closed'; created_at: Date; expires_at: Date; version: number; submission_ids: string[] }
+export interface LeadRow { id: string; token: string; name: string; email: string | null; homes: LeadHomeRow[]; status: 'draft' | 'open' | 'closed'; created_at: Date; expires_at: Date; version: number; submission_ids: string[]; /** Added by staff (leadExtras.ts). The report's file is never in here, only its day. */ video: LeadVideo | null; report_at: Date | null }
 export interface LeadEvent { at: Date; kind: string; key: string; label: string }
 
 const OPEN_DAYS = 120;
@@ -115,6 +117,7 @@ export function readHome(v: unknown): { home: Omit<LeadHomeRow, 'nearby' | 'shee
 export function publicLead(l: LeadRow) {
   return {
     name: l.name, first: l.name.split(' ')[0], status: l.status, emailHint: masked(l.email),
+    report: l.report_at ? { added: texasDay(l.report_at.getTime()) } : null, video: l.video ? { site: l.video.site, id: l.video.id, hash: l.video.hash } : null,
     homes: l.homes.map((h) => ({
       address: h.address, city: h.city, zip: h.zip, county: h.county, beds: h.beds, baths: h.baths, sqft: h.sqft, yearBuilt: h.yearBuilt, pool: h.pool,
       valueCents: h.valueCents, ownedSince: h.ownedSince, fast: h.fast, wait: h.wait, nearby: shownNear(h.nearby),
@@ -141,13 +144,16 @@ const EVENT_KINDS = new Set(['page', 'paper', 'price', 'question', 'person', 'fa
 /** A refusal in plain words, for the person (or for Claude, who passes it on). */
 export type Refused = { error: string; code?: 'changed' | 'prices' | 'made'; /** With 'made': the page that is already there. */ pageId?: string };
 export const refused = (v: unknown): v is { error: string } => !!v && typeof v === 'object' && 'error' in v;
-const CHANGED: Refused = { error: 'Someone changed this page just now. Load it again and check it.', code: 'changed' };
+export const CHANGED: Refused = { error: 'Someone changed this page just now. Load it again and check it.', code: 'changed' };
 
 /** What staff can do with lead pages, for the desk (HTTP) and for the Claude connector (connector.ts). */
 export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'>) {
   const { sql } = d;
   const lists = async () => (await sql<{ data: Lists }[]>`SELECT data FROM portal_cache WHERE name = 'lists'`)[0]?.data ?? null;
-  const row = async (id: unknown) => (typeof id === 'string' && UUID.test(id) ? (await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE id = ${id}`)[0] ?? null : null);
+  /** A page as LeadRow: everything but the report's file. */
+  const page = sql`l.*, (SELECT added_at FROM portal_lead_report WHERE lead_id = l.id) AS report_at FROM portal_lead l`;
+  const row = async (id: unknown) => (typeof id === 'string' && UUID.test(id) ? (await sql<LeadRow[]>`SELECT ${page} WHERE id = ${id}`)[0] ?? null : null);
+  const byLink = async (token: string) => (await sql<LeadRow[]>`SELECT ${page} WHERE token = ${token}`)[0] ?? null;
 
   const over = (l: LeadRow) => l.expires_at.getTime() < d.now();
   const countyFailed = (err: unknown) => console.error(`[leads] county read failed: ${err instanceof Error ? err.message.slice(0, 160) : 'error'}`);
@@ -292,7 +298,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
   /** The pages, with what was opened and the call sheet: the newest 100 in use, or the 50 closed last. `more` is how many are not shown. */
   async function pages(closed = false) {
     const rows = await sql<(LeadRow & { total: number })[]>`
-      SELECT *, (count(*) OVER ())::int AS total FROM portal_lead WHERE ${closed ? sql`status = 'closed' ORDER BY updated_at DESC, id LIMIT 50` : sql`status <> 'closed' ORDER BY created_at DESC, id LIMIT 100`}`;
+      SELECT (count(*) OVER ())::int AS total, ${page} WHERE ${closed ? sql`status = 'closed' ORDER BY updated_at DESC, id LIMIT 50` : sql`status <> 'closed' ORDER BY created_at DESC, id LIMIT 100`}`;
     // Questions and emails have their own forty, so a lot of clicking never pushes them out.
     const events = rows.length ? await sql<(LeadEvent & { lead_id: string })[]>`
       SELECT lead_id, at, kind, key, label FROM (
@@ -301,6 +307,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     const today = new Date(d.now());
     const leads = rows.map((r) => ({
       id: r.id, token: r.token, name: r.name, email: r.email, version: r.version, status: r.status !== 'closed' && over(r) ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
+      report: r.report_at && { added: texasDay(r.report_at.getTime()) }, video: r.video && { site: r.video.site, id: r.video.id, added: texasDay(Date.parse(r.video.at)) },
       homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, baths: h.baths, sqft: h.sqft, yearBuilt: h.yearBuilt, pool: h.pool, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
       opened: events.filter((e) => e.lead_id === r.id).map((e) => ({ t: e.at.getTime(), kind: e.kind, key: e.key, label: e.label })),
     }));
@@ -327,7 +334,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     }));
   }
 
-  return { row, look, lookOwner, prices, make, change, pages, list, fromWebsite };
+  return { row, byLink, look, lookOwner, prices, make, change, pages, list, fromWebsite };
 }
 
 export function mountLeads<E extends { Variables: { user: User | null } }>(app: Hono<E>, d: LeadDeps) {
@@ -400,11 +407,13 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     const isStaff = !!(c.get('user') as User | null)?.staff;
     const hit = await d.limited(c, 'lead-page', d.ip(c), 600, 15 * 60_000); if (hit) return { fail: hit };
     if (!/^[\w-]{22}$/.test(token)) return { fail: gone() };
-    const lead = (await sql<LeadRow[]>`SELECT * FROM portal_lead WHERE token = ${token}`)[0];
+    const lead = await desk.byLink(token);
     // A draft is for staff to check; a closed or old page is for nobody.
     if (!lead || lead.status === 'closed' || lead.expires_at.getTime() < d.now() || (lead.status === 'draft' && !isStaff)) return { fail: gone() };
     return { lead, staff: isStaff };
   }
+
+  mountLeadExtras(app, { ...d, row: desk.row, staff, byToken, no });
 
   app.get('/lead/:token', async (c) => {
     const g = await byToken(c); if ('fail' in g) return g.fail;

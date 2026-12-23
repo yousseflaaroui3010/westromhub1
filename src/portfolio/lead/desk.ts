@@ -1,5 +1,5 @@
 import { money } from '../ui';
-import type { Opened, Speed } from './lead';
+import type { Opened, Speed, VideoSite } from './lead';
 
 /*
  * The thinking behind Westrom's desk (LeadsDesk.tsx): what state a page is in,
@@ -15,7 +15,7 @@ export interface Prices { fast: Speed | null; wait: Speed | null; nearby: { stre
 export interface Sheet { owner: string | null; ownerAddress: string | null; livesThere: boolean | null; homestead: boolean | null; deed: string | null; account?: string | null; otherCount: number | null; others: string[] }
 export type State = 'draft' | 'open' | 'expired' | 'closed';
 export interface LeadHomeRow extends Place { beds: number | null; baths: number | null; pool: boolean | null; sqft: number | null; yearBuilt: number | null; valueCents: number | null; fast: Speed; wait: Speed; nearby: number; sheet: Sheet | null; questions: string[] }
-export interface LeadRow { id: string; token: string; version: number; name: string; email: string | null; status: State; made?: string; until: string; opened: Opened[]; homes: LeadHomeRow[] }
+export interface LeadRow { id: string; token: string; version: number; name: string; email: string | null; status: State; made?: string; until: string; opened: Opened[]; homes: LeadHomeRow[]; /** What staff added themselves, and the day. */ report?: { added: string } | null; video?: { site: VideoSite; id: string; added: string } | null }
 /** Someone who used the website's rent form. The estimate is what the website told them, in dollars. */
 export interface NewLead { id: string; at: string; name: string | null; email: string | null; phone: string | null; zip: string | null; sqft: number | null; beds: number | string | null; estimate: { low: number; high: number } | null; pageId: string | null }
 
@@ -59,6 +59,8 @@ export function whatChanged(before: LeadRow, after: LeadRow | undefined): string
     facts.length > 0 && `the facts of ${facts.map((h) => h.address).join(' and ')} changed`,
     priced.length > 0 && `the prices of ${priced.map((h) => h.address).join(' and ')} changed`,
     before.email !== after.email && 'their email changed',
+    before.report?.added !== after.report?.added && `the sales report was ${after.report ? before.report ? 'replaced' : 'added' : 'removed'}`,
+    before.video?.id !== after.video?.id && `the video was ${after.video ? before.video ? 'replaced' : 'added' : 'removed'}`,
   ].filter(Boolean);
   return said.length ? `Someone changed this page just now: ${said.join(', ')}.` : 'Someone changed this page just now.';
 }
@@ -182,6 +184,24 @@ export function oddPrice(p: { fast: Speed; wait: Speed }, near: number | null): 
   return p.wait.rentCents > p.fast.rentCents * 1.3 ? `${money(p.wait.rentCents)} is a lot more than ${money(p.fast.rentCents)}.` : null;
 }
 export const middle = (n: number[]) => (n.length ? [...n].sort((a, b) => a - b)[Math.floor((n.length - 1) / 2)] : null);
+
+/* ---------------- A sales report and a video ---------------- */
+
+export const SITE_NAME: Record<VideoSite, string> = { loom: 'Loom', youtube: 'YouTube', vimeo: 'Vimeo' };
+export const MAX_REPORT = 10 * 1024 * 1024;
+/** Why a file cannot be the report, before it is sent; the API checks again. */
+export async function checkReport(f: Blob): Promise<string | null> {
+  if (f.size > MAX_REPORT) return `That file is ${(f.size / 1024 / 1024).toFixed(1)} MB. A report can be 10 MB at most.`;
+  return await f.slice(0, 5).text() === '%PDF-' ? null : 'That file is not a PDF. Save the report as a PDF, then add it.';
+}
+/** Good enough to send: the API reads the link itself and has the last word. */
+export const readsAsVideo = (link: string) => /^(https?:\/\/)?([\w-]+\.)?(loom\.com|youtu\.be|youtube\.com|youtube-nocookie\.com|vimeo\.com)\/\S+$/i.test(link.trim());
+/** What to say after: the lead sees it only on an open page. */
+export function extraSay(name: string, what: 'report' | 'video', did: 'on' | 'off', state: State): string {
+  const it = what === 'report' ? 'The sales report' : 'The video';
+  if (did === 'off') return what === 'report' ? `${it} is deleted.` : `${it} is off the page.`;
+  return state === 'open' ? `${it} is on ${name}’s page.` : `${it} is added. ${name} sees it once the page is open.`;
+}
 
 /* ---------------- What is sent ---------------- */
 

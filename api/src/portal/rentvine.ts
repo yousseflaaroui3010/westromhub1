@@ -23,8 +23,8 @@ export interface RvApi {
 }
 
 /** Raise when PortfolioData gains a field, so saved snapshots are read again. */
-export const SNAPSHOT_VERSION = 11;
-export const LISTS_VERSION = 3;
+export const SNAPSHOT_VERSION = 12;
+export const LISTS_VERSION = 4;
 
 /** A record's files as a list, whatever wrapper Rentvine answered with. */
 export function fileList(answer: unknown): Obj[] {
@@ -85,6 +85,8 @@ export interface UnitRow { id: string; propertyId: string; label: string; beds: 
 /** `primary`: Rentvine's primary lease status (1 pending, 2 active, 3 closed). The dates drive the home's floors. */
 export interface LeaseRow {
   unitId: string; start: string | null; end: string | null; monthToMonth: boolean; rentCents: number | null; depositCents: number | null; tenants: string[];
+  /** Only the unit's listing rate was there to read: old, once the lease was renewed. */
+  listRate?: boolean;
   id?: string; primary?: number; moveIn?: string | null; moveOut?: string | null; expectedMoveOut?: string | null; notice?: string | null; closed?: string | null;
 }
 /** One Rentvine listing (active or not): its unit and, when it has one, its main picture on cdn.rentvine.com. */
@@ -168,12 +170,27 @@ export function parseLease(row: Obj): LeaseRow | null {
   const rawTenants = Array.isArray(l.tenants) ? l.tenants : Array.isArray(row.tenants) ? row.tenants : [];
   return {
     unitId, start: day(l.startDate), end: day(l.endDate), monthToMonth: yes(l.isMonthToMonth),
-    rentCents: cents(unit.rent ?? l.rent ?? l.rentAmount), depositCents: cents(unit.deposit ?? l.deposit),
+    // The unit's rent is the rate it was last listed at: a renewal never changes it. So the lease's own rent first.
+    rentCents: cents(l.rent) || cents(l.rentAmount) || cents(unit.rent), listRate: !cents(l.rent) && !cents(l.rentAmount) || undefined, depositCents: cents(unit.deposit ?? l.deposit),
     tenants: (rawTenants as Obj[]).map((t) => text(unwrap(t, 'contact').name ?? t.name)).filter(Boolean).slice(0, 6),
     id: text(l.leaseID ?? l.id) || undefined, primary: num(l.primaryLeaseStatusID) ?? undefined,
     moveIn: day(l.moveInDate), moveOut: day(l.moveOutDate), expectedMoveOut: day(l.expectedMoveOutDate),
     notice: day(l.noticeDate ?? l.noticeGivenDate), closed: day(l.closedDate),
   };
+}
+
+/** What the tenant is charged for rent each month now (GET leases/{id}/recurring-charges); null when no rent charge runs. */
+export function rentCharged(answer: unknown, today: string): number | null {
+  let sum = 0;
+  for (const r of rows(answer)) {
+    const c = unwrap(r, 'recurringCharge'), account = (r.account ?? {}) as Obj;
+    const what = `${text(account.name)} ${text(c.description)}`, amount = cents(c.amount), every = num(c.frequency);
+    if (!amount || amount < 0 || (every !== null && every !== 1) || (day(c.startDate) ?? '') > today || (day(c.endDate) ?? '9999') < today) continue;
+    // Pets, the residents' package, late fees and balances brought over are not rent, whatever account they are on.
+    if (/\b(?:pets?|late|rbp|4205|4208)\b|benefit|package|balance\s*forward/i.test(what)) continue;
+    if (yes(account.isRent) || /\brent\b/i.test(what)) sum += amount;
+  }
+  return sum || null;
 }
 
 export async function loadLists(api: RvApi): Promise<Lists> {
@@ -258,6 +275,8 @@ export interface PortfolioUnit {
   id: string; label: string; beds: number | null; baths: number | null; sqft: number | null; rentCents: number | null;
   lease: { tenants: string[]; start: string | null; end: string | null; monthToMonth: boolean; depositCents: number | null; moveIn?: string | null } | null;
   turn?: UnitTurn;
+  /** The rent this lease is charged each month, when Rentvine said so. */
+  charged?: { leaseId: string; cents: number };
   /** An empty unit on the market, as RentEngine has it (undefined: not connected, or not listed there). `at`: when it said so (ms). */
   showings?: Showings & { at: number };
 }
@@ -332,11 +351,13 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
   for (const p of props) {
     const units: PortfolioUnit[] = lists.units.filter((u) => u.propertyId === p.id).map((u) => {
       const held = leaseOf.get(u.id);
-      // Active, but nobody lives there on it yet: it is the next one.
-      const ahead = held && (held.start ?? '') > today && (held.moveIn ?? held.start ?? '') > today ? held : null;
-      const l = ahead ? undefined : held;
       const left = latest(lists.leases.filter((x) => x.unitId === u.id && (x.primary ?? 2) === 2 && isOver(x, today)), (x) => x.moveOut);
-      const closed = (l ? undefined : left) ?? latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 3), (x) => x.moveOut ?? x.closed ?? x.end);
+      const gone = latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 3), (x) => x.moveOut ?? x.closed ?? x.end);
+      // Active, but nobody lives there on it yet: it is the next one. A tenant who renewed early has a start date ahead
+      // too, but moved in long ago; with no move-in date, it is a next tenant's only if someone left.
+      const ahead = held && (held.start ?? '') > today && (held.moveIn ? held.moveIn > today : left || gone) ? held : null;
+      const l = ahead ? undefined : held;
+      const closed = (l ? undefined : left) ?? gone;
       const pending = ahead ?? latest(lists.leases.filter((x) => x.unitId === u.id && x.primary === 1), (x) => x.start);
       const listing = latest((lists.listings ?? []).filter((x) => x.unitId === u.id), (x) => x.advertised ?? x.available);
       const turn: UnitTurn = {
@@ -353,9 +374,22 @@ export async function buildPortfolio(api: RvApi, lists: Lists, portfolioId: stri
     });
     // An hourly read is for the homes changing tenants: the others keep what today's full read found.
     const had = more.before?.v === SNAPSHOT_VERSION && !homeTurning({ units }) ? more.before.homes.find((h) => h.id === p.id && h.address === p.address) : undefined;
+    const charge = (u: PortfolioUnit, c: PortfolioUnit['charged']) => { if (c) { u.charged = c; u.rentCents = c.cents; } };
+    const last = more.before?.homes.find((h) => h.id === p.id);
+    const known = (u: PortfolioUnit) => { const c = last?.units.find((x) => x.id === u.id)?.charged; return c && c.leaseId === leaseOf.get(u.id)?.id ? c : undefined; };
     if (had?.at && now - had.at < HOME_KEEP_MS) {
+      units.forEach((u) => charge(u, u.lease ? known(u) : undefined));
       homes.push({ ...had, city: p.city, state: p.state, zip: p.zip, county: p.county, yearBuilt: p.yearBuilt, importKey: p.importKey ?? null, units, turnFiles: undefined, near: undefined });
       continue;
+    }
+    // The rent now is what the tenant is charged, not what the home was listed at.
+    for (const u of units) {
+      const leaseId = u.lease && leaseOf.get(u.id)?.id;
+      if (!leaseId || !/^\d{1,12}$/.test(leaseId)) continue;
+      try {
+        const cents = rentCharged(await api.get(`leases/${leaseId}/recurring-charges`), today);
+        charge(u, cents ? { leaseId, cents } : undefined);
+      } catch { charge(u, known(u)); }
     }
     // The home's picture, in the order the deposit dashboard looks: the listing's
     // main picture, the listing's photos, then the unit's and property's Files.

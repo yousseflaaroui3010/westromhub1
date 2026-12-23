@@ -1,11 +1,13 @@
 /** The portal API, with a plain sentence for every failure. */
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string; code?: string };
 
-export async function call<T>(path: string, body?: unknown): Promise<Result<T>> {
+export const call = <T,>(path: string, body?: unknown) => send<T>(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+/** The file itself is the body. */
+export const upload = <T,>(path: string, file: Blob, type: string) => send<T>(path, { method: 'POST', headers: { 'Content-Type': type }, body: file });
+
+async function send<T>(path: string, init: RequestInit): Promise<Result<T>> {
   try {
-    const res = await fetch(`/api/portal${path}`, body === undefined
-      ? { credentials: 'same-origin' }
-      : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(`/api/portal${path}`, { credentials: 'same-origin', ...init });
     const data = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true, data: data as T };
     const e = data as { error?: string; code?: string };

@@ -231,7 +231,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
   feed.splice(6);
   if (feed[0] && daysUntil(feed[0].date, now) >= -10) feed[0].isNew = true;
   const statements = !money ? [] : data.statements.filter((s) => s.to).map((s) => ({
-    id: s.id, period: s.to!.slice(0, 7), incomeCents: s.incomeCents, expenseCents: s.expenseCents, paidCents: s.paidCents, reserveCents: s.reserveCents ?? 0,
+    id: s.id, period: s.to!.slice(0, 7), from: s.from, to: s.to, incomeCents: s.incomeCents, expenseCents: s.expenseCents, paidCents: s.paidCents, reserveCents: s.reserveCents ?? 0,
     href: perms.has('statements:download') ? `/api/portal/portfolios/${encodeURIComponent(data.id)}/statements/${encodeURIComponent(s.id)}` : undefined,
   }));
 

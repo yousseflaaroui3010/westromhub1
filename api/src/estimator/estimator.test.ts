@@ -22,4 +22,11 @@ describe('estimator port parity', () => {
     expect(estimateRent({ zip: '76109' }, [])).toBeNull();
     expect(estimateRent({ zip: 'abc' }, loadIndex(golden.records as never[]))).toBeNull();
   });
+
+  it('gives what docs/RENT-PRICING.md says it gives', () => {
+    // Homes A to G of the example, all invented.
+    const homes = ([['76137', 3, 1500, 2000, '2026-11-01'], ['76137', 3, 1400, 1950, '2026-06-01'], ['76131', 3, 1600, 2200, '2026-03-01'], ['76137', 3, 1800, 2350, '2026-09-01'],
+      ['76137', 3, 1500, 1700, '2026-10-01'], ['76137', 3, 1520, 1795, '2023-07-01'], ['76137', 4, 1550, 2500, '2026-08-01']] as const).map(([zip, beds, sqft, rent, date], i) => ({ uid: `h${i}`, zip, beds, sqft, rent, date }));
+    expect(estimateRent({ zip: '76137', sqft: 1500, beds: '3' }, loadIndex(homes))).toMatchObject({ low: 1800, high: 2000, meta: { sampleSize: 5 } });
+  });
 });
