@@ -10,6 +10,7 @@
 
 import { certainHome, type County } from './county';
 import { texasDay, type Meld, type MeldReader } from './meld';
+import type { Platform, Progress } from './platform';
 import { looseKey, streetKey } from './address';
 import type { Showings, ShowingsReader } from './showings';
 import type { WalksReader } from './walks';
@@ -279,6 +280,8 @@ export interface PortfolioUnit {
   charged?: { leaseId: string; cents: number };
   /** An empty unit on the market, as RentEngine has it (undefined: not connected, or not listed there). `at`: when it said so (ms). */
   showings?: Showings & { at: number };
+  /** What the staff platform knows of it: LeadSimple's and ClickUp's progress, inspections (undefined: not connected). */
+  progress?: Progress;
 }
 export interface PortfolioHome {
   id: string; address: string; city: string; state: string; zip: string; county: string; yearBuilt: number | null;
@@ -509,6 +512,21 @@ async function addTax(homes: PortfolioHome[], { county, before, now = Date.now()
 
 /** Two tools may take this long together; the rest of the page never waits longer. */
 const VACANT_MS = 45_000;
+/** A home's progress is asked for again after this long: one changing tenants with every read, a quiet one daily. */
+const PROGRESS_TURNING_MS = 50 * 60_000;
+const PROGRESS_QUIET_MS = 20 * 3600_000;
+/** The platform does not answer: what it said last is kept this long; how much of it is still told, its own age says. */
+const PROGRESS_KEEP_MS = 48 * 3600_000;
+/** Runs work until `ms` from now, all of it together; what is too slow, or comes too late, fails. */
+function within(ms: number) {
+  const until = Date.now() + ms;
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const left = until - Date.now();
+    if (left <= 0) return Promise.reject(new Error('no time left'));
+    let timer: NodeJS.Timeout;
+    return Promise.race([work(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('too slow')), left); })]).finally(() => clearTimeout(timer));
+  };
+}
 /** What RentEngine said is "the last 30 days" for this long; older, it is not said. */
 const SHOWINGS_KEEP_MS = 24 * 3600_000;
 
@@ -518,13 +536,7 @@ const SHOWINGS_KEEP_MS = 24 * 3600_000;
  */
 export async function addVacant(data: PortfolioData, lists: Lists, more: { showings?: ShowingsReader | null; walks?: WalksReader | null; before?: PortfolioData | null; now?: number; most?: number }): Promise<PortfolioData> {
   const { showings, walks, before, now = Date.now() } = more;
-  const until = Date.now() + (more.most ?? VACANT_MS);
-  const inTime = <T>(work: () => Promise<T>): Promise<T> => {
-    const left = until - Date.now();
-    if (left <= 0) return Promise.reject(new Error('no time left'));
-    let timer: NodeJS.Timeout;
-    return Promise.race([work(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('too slow')), left); })]).finally(() => clearTimeout(timer));
-  };
+  const inTime = within(more.most ?? VACANT_MS);
   const line = (address: string) => { const k = streetKey(address); return k && looseKey(k); };
   const lines = new Map<string, number>();
   if (walks) for (const p of lists.properties) { const k = line(p.address); if (k) lines.set(k, (lines.get(k) ?? 0) + 1); }
@@ -552,5 +564,44 @@ export async function addVacant(data: PortfolioData, lists: Lists, more: { showi
     }
   }
   for (const m of missing) data.notes.push(`${m} did not answer in time. What it said last is shown for a day.`);
+  return data;
+}
+
+/**
+ * Every unit's progress, from the staff platform. Where it tells an empty unit's showings and visits, those stand: it is
+ * the one place both of our apps read them from. Where it has none to tell, what our own readers found stays.
+ */
+export async function addProgress(data: PortfolioData, more: { platform?: Platform | null; before?: PortfolioData | null; /** Staff asked for a fresh read. */ again?: boolean; now?: number; most?: number }): Promise<PortfolioData> {
+  const { platform, before, now = Date.now() } = more;
+  if (!platform) return data;
+  const inTime = within(more.most ?? VACANT_MS);
+  let silent = false;
+  const todo = data.homes.flatMap((h) => h.units.map((u) => {
+    const last = before?.homes.find((x) => x.id === h.id)?.units.find((x) => x.id === u.id)?.progress;
+    return { h, u, last: last && now - last.at < PROGRESS_KEEP_MS ? last : undefined, fresh: more.again ? 0 : homeTurning(h) ? PROGRESS_TURNING_MS : PROGRESS_QUIET_MS };
+  })).sort((a, b) => Number(homeTurning(b.h)) - Number(homeTurning(a.h)) || (a.last?.at ?? 0) - (b.last?.at ?? 0)); // changing tenants first, then the longest unread
+  const next = async () => {
+    for (let t = todo.shift(); t; t = todo.shift()) {
+      const { u, last, fresh } = t;
+      u.progress = last;
+      if (last && now - last.at < fresh) continue;
+      try {
+        const got = await inTime(() => platform.home(u.id));
+        if (got) u.progress = { ...got, at: now }; else delete u.progress;
+      } catch { silent = true; }
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  for (const h of data.homes) {
+    const empty = h.units.filter((u) => !u.lease);
+    for (const u of empty) {
+      const p = u.progress;
+      if (p?.showings && p.asOf.showings && now - p.asOf.showings < SHOWINGS_KEEP_MS) u.showings = { ...p.showings, at: p.asOf.showings };
+    }
+    const seen = empty.filter((u) => u.progress?.inspections);
+    const visits = [...new Set(seen.flatMap((u) => u.progress!.inspections!.filter((i) => i.kind === 'VACANT_WALK').map((i) => i.on)))].sort().reverse();
+    if (visits.length || (seen.length && !h.walks)) h.walks = visits;
+  }
+  if (silent) data.notes.push('The staff platform did not answer for every home. What it said last is shown for two days.');
   return data;
 }

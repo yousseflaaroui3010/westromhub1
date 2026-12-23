@@ -194,7 +194,7 @@ function Row({ lead, now, phone, told, shared, say, onClosed }: { lead: LeadRow;
   const openWord = state === 'draft' ? 'Check the prices and open' : 'Open it again';
 
   return (
-    <LeadCard id={cardId(lead.id)} name={lead.name} line={lead.homes.map((h) => `${h.address}, ${h.city}\u00a0${h.zip}`).join(' · ')} log={lead.opened} now={now} state={STATE_WORD[state]} phone={phone}>
+    <LeadCard id={cardId(lead.id)} name={lead.name} line={lead.homes.map((h) => `${h.address}, ${h.city}\u00a0${h.zip}`).join(' · ')} log={lead.opened} now={now} state={STATE_WORD[state]} phone={phone} stage={lead.email ? lead.stage : undefined}>
       {said && <p className="lx-said"><Check size={18} aria-hidden="true" /> {told.text}</p>}
       {said && open && !inForm && <div className="lx-send"><CopyLink token={lead.token} name={lead.name} /></div>}
       <details ref={sheet} className="lx-call">

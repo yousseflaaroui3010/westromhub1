@@ -25,6 +25,7 @@ import { mountLeadExtras, type LeadVideo } from './leadExtras';
 import { texasDay } from './meld';
 import { rentsNear, shownNear, type NearRent } from './nearby';
 import { photoOf } from './photos';
+import type { Platform, PlatformRent } from './platform';
 import type { Estimator, Lists } from './rentvine';
 import type { StreetView } from './streetview';
 
@@ -128,6 +129,8 @@ export function publicLead(l: LeadRow) {
 interface User { id: string; email: string; name: string; staff: boolean }
 export interface LeadDeps {
   sql: Sql;
+  /** The staff platform: where a lead stands in LeadSimple, and its own rent. */
+  platform?: Platform | null;
   county: County | null;
   estimate: Estimator | null;
   streetView: StreetView | null;
@@ -147,7 +150,7 @@ export const refused = (v: unknown): v is { error: string } => !!v && typeof v =
 export const CHANGED: Refused = { error: 'Someone changed this page just now. Load it again and check it.', code: 'changed' };
 
 /** What staff can do with lead pages, for the desk (HTTP) and for the Claude connector (connector.ts). */
-export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'>) {
+export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now' | 'platform'>) {
   const { sql } = d;
   const lists = async () => (await sql<{ data: Lists }[]>`SELECT data FROM portal_cache WHERE name = 'lists'`)[0]?.data ?? null;
   /** A page as LeadRow: everything but the report's file. */
@@ -190,6 +193,13 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
       nearby: rentsNear(await lists(), { zip, sqft, beds }),
       fast: e ? { rentCents: tens(e.low), days: FAST_DAYS } : null, wait: e ? { rentCents: Math.max(tens(e.high), tens(e.low) + 1000), days: WAIT_DAYS } : null,
     };
+  }
+
+  /** The staff platform's one price for a home, for a person to weigh beside ours. Null: it has none, or did not answer. */
+  async function platformRent(q: Record<string, unknown> | null): Promise<PlatformRent | null> {
+    const address = word(q?.address, 120), city = word(q?.city, 60), zip = word(q?.zip, 5), beds = num(q?.beds, 0, 20);
+    if (!d.platform || !/^\d+\s+\S+/.test(address) || !city || !/^\d{5}$/.test(zip) || beds === null) return null;
+    return d.platform.rent({ address: `${address}, ${city}, TX ${zip}`, zip, beds, baths: num(q?.baths, 0, 20), sqft: num(q?.sqft, 200, 20_000) }).catch(() => null);
   }
 
   const sameHome = (a: { address: string; zip: string }, b: { address: string; zip: string }) => a.address.toLowerCase() === b.address.toLowerCase() && a.zip === b.zip;
@@ -304,9 +314,9 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
       SELECT lead_id, at, kind, key, label FROM (
         SELECT *, row_number() OVER (PARTITION BY lead_id, (kind, key) IN (('question', 'person'), ('fact', 'email')) ORDER BY at DESC, id DESC) AS n
         FROM portal_lead_event WHERE lead_id IN ${sql(rows.map((r) => r.id))}) e WHERE n <= 40 ORDER BY at, id` : [];
-    const today = new Date(d.now());
-    const leads = rows.map((r) => ({
-      id: r.id, token: r.token, name: r.name, email: r.email, version: r.version, status: r.status !== 'closed' && over(r) ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
+    const today = new Date(d.now()), stages = await stagesOf(rows.map((r) => r.email));
+    const leads = rows.map((r, i) => ({
+      stage: stages[i], id: r.id, token: r.token, name: r.name, email: r.email, version: r.version, status: r.status !== 'closed' && over(r) ? 'expired' as const : r.status, made: r.created_at, until: r.expires_at,
       report: r.report_at && { added: texasDay(r.report_at.getTime()) }, video: r.video && { site: r.video.site, id: r.video.id, added: texasDay(Date.parse(r.video.at)) },
       homes: r.homes.map((h) => ({ address: h.address, city: h.city, zip: h.zip, beds: h.beds, baths: h.baths, sqft: h.sqft, yearBuilt: h.yearBuilt, pool: h.pool, valueCents: h.valueCents, fast: h.fast, wait: h.wait, nearby: h.nearby.length, sheet: h.sheet, questions: questionsFor(h, today) })),
       opened: events.filter((e) => e.lead_id === r.id).map((e) => ({ t: e.at.getTime(), kind: e.kind, key: e.key, label: e.label })),
@@ -314,6 +324,7 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
     return { leads, more: (rows[0]?.total ?? 0) - rows.length };
   }
   const list = async () => (await pages()).leads;
+  const stagesOf = async (emails: (string | null)[]) => (d.platform ? await d.platform.stages(emails).catch(() => []) : []);
 
   /**
    * People who left their name, email or phone on the website in the last 30 days, to start a page from.
@@ -327,14 +338,15 @@ export function leadDesk(d: Pick<LeadDeps, 'sql' | 'county' | 'estimate' | 'now'
       WHERE received_at > ${new Date(d.now() - 30 * 86_400_000)} AND coalesce(payload ->> 'lead_type', '') NOT IN ('tenant', 'vendor')
         AND concat(payload ->> 'name', payload ->> 'email', payload ->> 'phone') <> '' AND status <> 'held' AND NOT (status = 'dead' AND attempts = 0)
       ORDER BY received_at DESC LIMIT 30`;
-    return rows.map(({ id, at, p, e, page }) => ({
-      id, at, name: word(p.name, 80) || null, email: normEmail(p.email), phone: word(p.phone, 40) || null, zip: word(p.zip, 5) || null,
+    const stages = await stagesOf(rows.map(({ p }) => normEmail(p.email)));
+    return rows.map(({ id, at, p, e, page }, i) => ({
+      stage: stages[i], id, at, name: word(p.name, 80) || null, email: normEmail(p.email), phone: word(p.phone, 40) || null, zip: word(p.zip, 5) || null,
       sqft: num(p.sqft, 1, 100_000), beds: num(word(p.bedrooms, 2).replace('+', ''), 0, 20),
       estimate: typeof e?.low === 'number' && typeof e.high === 'number' ? { low: e.low, high: e.high } : null, pageId: page,
     }));
   }
 
-  return { row, byLink, look, lookOwner, prices, make, change, pages, list, fromWebsite };
+  return { row, byLink, look, lookOwner, prices, platformRent, make, change, pages, list, fromWebsite };
 }
 
 export function mountLeads<E extends { Variables: { user: User | null } }>(app: Hono<E>, d: LeadDeps) {
@@ -363,6 +375,12 @@ export function mountLeads<E extends { Variables: { user: User | null } }>(app: 
     const b = await d.json(c);
     const r = await desk.prices({ zip: b?.zip, sqft: b?.sqft, beds: b?.beds });
     return refused(r) ? no(c, r) : c.json(r);
+  });
+
+  app.post('/leads/rent', async (c) => {
+    const s = staff(c); if ('fail' in s) return s.fail;
+    const hit = await d.limited(c, 'lead-rent', s.user.id, 120, 3600_000); if (hit) return hit;
+    return c.json({ rent: await desk.platformRent(await d.json(c)) });
   });
 
   app.post('/leads', async (c) => {

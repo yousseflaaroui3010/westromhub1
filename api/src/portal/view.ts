@@ -5,6 +5,7 @@
 import { permissions, tenantLabel, type Role } from './access';
 import { billLabel, lastPaid, monthFigures, totalFigures, type ExplainedMonth, type LedgerSummary } from './ledger';
 import { texasDay } from './meld';
+import { ownerSteps, told } from './platform';
 import { emptySince, leftOn, NO_CHOICES, turnFrom, type VacantChoices } from './vacant';
 import type { PortfolioData, PortfolioHome } from './rentvine';
 import type { ShownPhoto } from './repairPhotos';
@@ -101,6 +102,29 @@ function nextProtestDeadline(now: number): string {
 
 export const WESTROM_CONTACT = { name: 'Westrom Group', title: 'Your property management team', phone: '(817) 445-1108', email: 'info@westromgroup.com' };
 
+/**
+ * The home's progress from the staff platform. An owner reads steps by their number and their own kind of words, of this
+ * turnover only, and the inspections; staff read what the tools say, to compare before they turn it on.
+ */
+function progressOf(h: PortfolioData['homes'][number], o: { staff: boolean; live: boolean; may: boolean; now: number }) {
+  const known = h.units.filter((u) => u.progress);
+  if (!known.length || !o.may) return {};
+  const back = (d: string, days: number) => new Date(Date.parse(`${d}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+  const units = known.map((u) => {
+    const p = u.progress!, t = u.turn, label = h.units.length > 1 ? u.label || null : null;
+    const began = [t?.notice, t?.expectedMoveOut, !u.lease ? leftOn(u) : null].filter((d): d is string => !!d).sort()[0];
+    const turn = began ? back(began, 45) : null, lived = u.lease ? u.lease.moveIn ?? u.lease.start : null;
+    // Of the people who live there now, or of this turnover: an earlier one is another story.
+    const from = turn ?? (lived && back(lived, 14));
+    // A saved page can be days old when it is opened: what is too old is not told as today's.
+    return { label, steps: told(p.asOf.steps, o.now) ? ownerSteps(p, turn) : [], inspections: (told(p.asOf.inspections, o.now) ? p.inspections ?? [] : []).filter((i) => i.kind && i.kind !== 'VACANT_WALK' && from && i.on >= from).slice(0, 6) };
+  });
+  return {
+    progress: o.staff || o.live ? units.filter((u) => u.steps.length || u.inspections.length) : undefined,
+    tools: o.staff ? { live: o.live, units: known.map((u) => { const { steps, tasks, inspections, unsure, asOf } = u.progress!; return { label: h.units.length > 1 ? u.label || null : null, asOf, steps, tasks, inspections: inspections && inspections.slice(0, 12), unsure }; }) } : undefined,
+  };
+}
+
 /** `added`: home id → when staff added its picture (a newer picture gets a new address, so browsers fetch it). */
 /** `street`: a street picture can be asked for any home (Street View is set up); a miss falls back to the drawing in the browser. */
 /** `ledger`: the portfolio's last 12 months from Rentvine's transactions (null until the first sweep). */
@@ -141,7 +165,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
           rentCents: u.rentCents ?? 0,
           lease: l ? { tenants: l.tenants.map((t) => tenantLabel(t, perms)), start: l.start, end: l.end, monthToMonth: l.monthToMonth, depositCents: l.depositCents ?? 0 } : null,
           payments: [],
-          listing: seeing && !l && u.showings && perms.has('showings:view') ? {
+          listing: seeing && !l && told(u.showings?.at, now) && u.showings && perms.has('showings:view') ? {
             daysOnMarket: u.showings.days ?? (u.showings.since ? Math.max(0, -daysUntil(u.showings.since, now)) : null), showings: u.showings.done, upcoming: u.showings.upcoming, applications: u.showings.applications,
             askingCents: u.showings.priceCents ?? 0, firstCents: u.showings.firstPriceCents, priceChanged: u.showings.priceChanged, recent: true,
           } : undefined,
@@ -151,6 +175,7 @@ export function viewFor(data: PortfolioData, role: Role, now = Date.now(), added
         };
       }),
       workOrders: [],
+      ...progressOf(h, { staff, live: !!vacant.progress, may: perms.has('tenancy:view') && perms.has('feed:view'), now }),
       visits: seeing && perms.has('feed:view') ? h.walks?.filter((d) => since === null || d >= since!) : undefined,
       bids: (since !== undefined || leaving) && perms.has('money:view') && bids.some((b) => b.shown) ? bids.filter((b) => b.shown).map(({ work, vendor, cents, on }) => ({ work, vendor, cents, on })) : undefined,
       // Staff's side: what there is to choose from.

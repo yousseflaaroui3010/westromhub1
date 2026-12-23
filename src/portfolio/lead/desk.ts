@@ -13,11 +13,26 @@ export interface CountyHome { account: string; address: string; city: string | n
 export interface Look { place: Place | null; countySays: 'found' | 'several' | 'none' | 'off'; homes: CountyHome[] }
 export interface Prices { fast: Speed | null; wait: Speed | null; nearby: { street: string; rentCents: number; sqft: number | null; beds: number | null }[] }
 export interface Sheet { owner: string | null; ownerAddress: string | null; livesThere: boolean | null; homestead: boolean | null; deed: string | null; account?: string | null; otherCount: number | null; others: string[] }
+/** Where a lead stands in LeadSimple. Null: no lead there now has this email. Left out: not known now. */
+export interface LeadStage { stage: string; state: string | null; lastContact: string | null; link: string | null }
+export interface PlatformRent { cents: number; lowCents: number; highCents: number; homes: number }
 export type State = 'draft' | 'open' | 'expired' | 'closed';
 export interface LeadHomeRow extends Place { beds: number | null; baths: number | null; pool: boolean | null; sqft: number | null; yearBuilt: number | null; valueCents: number | null; fast: Speed; wait: Speed; nearby: number; sheet: Sheet | null; questions: string[] }
-export interface LeadRow { id: string; token: string; version: number; name: string; email: string | null; status: State; made?: string; until: string; opened: Opened[]; homes: LeadHomeRow[]; /** What staff added themselves, and the day. */ report?: { added: string } | null; video?: { site: VideoSite; id: string; added: string } | null }
+export interface LeadRow { stage?: LeadStage | null; id: string; token: string; version: number; name: string; email: string | null; status: State; made?: string; until: string; opened: Opened[]; homes: LeadHomeRow[]; /** What staff added themselves, and the day. */ report?: { added: string } | null; video?: { site: VideoSite; id: string; added: string } | null }
 /** Someone who used the website's rent form. The estimate is what the website told them, in dollars. */
-export interface NewLead { id: string; at: string; name: string | null; email: string | null; phone: string | null; zip: string | null; sqft: number | null; beds: number | string | null; estimate: { low: number; high: number } | null; pageId: string | null }
+export interface NewLead { stage?: LeadStage | null; id: string; at: string; name: string | null; email: string | null; phone: string | null; zip: string | null; sqft: number | null; beds: number | string | null; estimate: { low: number; high: number } | null; pageId: string | null }
+
+/* ---------------- Where they stand in LeadSimple ---------------- */
+
+/** LeadSimple's stage in Jon's words: "Slow burn", "Signed". Any other as it is there. */
+export function stageWord(s: LeadStage): string {
+  if (/slow burn/i.test(s.stage)) return 'Slow burn';
+  return s.state === 'won' ? 'Signed' : s.stage;
+}
+/** Asks the staff platform its rent only for a whole address: a half-typed one would be looked up on the map. */
+export const rentAsk = (f: Pick<Facts, 'address' | 'city' | 'zip' | 'beds' | 'baths' | 'sqft'>) =>
+  (/^\d+\s+\S+\s+\S+/.test(f.address.trim()) && f.city.trim().length > 2 && /^\d{5}$/.test(f.zip.trim()) && f.beds.trim() !== ''
+    ? { address: f.address.trim(), city: f.city.trim(), zip: f.zip.trim(), beds: f.beds.trim(), baths: f.baths.trim() || null, sqft: f.sqft.replace(/,/g, '').trim() || null } : null);
 
 /* ---------------- The state of a page ---------------- */
 

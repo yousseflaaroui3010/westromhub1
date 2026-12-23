@@ -16,12 +16,13 @@ import type { PortfolioData, PortfolioHome } from './rentvine';
 
 export interface ShownComment { unit: string; key: string; on: string | null; text: string }
 export interface Bid { id: string; work: string; vendor: string; cents: number; shown: boolean; on: string }
-export interface VacantChoices { live: boolean; comments: Map<string, ShownComment[]>; bids: Map<string, Bid[]> }
+export interface VacantChoices { live: boolean; /** Progress is on for every owner. */ progress?: boolean; comments: Map<string, ShownComment[]>; bids: Map<string, Bid[]> }
 export const NO_CHOICES: VacantChoices = { live: false, comments: new Map(), bids: new Map() };
 /** A bid older than this belongs to another turnover. */
 const BID_DAYS = 180;
 const MOST_BIDS = 20;
 const LIVE = 'vacant_live';
+const PROGRESS = 'progress_live';
 
 /** When this unit's turnover began to count: its last tenancy's start (a bid from before it was another turnover's). */
 export const turnFrom = (h: { units: PortfolioHome['units'] }): string =>
@@ -43,14 +44,15 @@ export async function vacantChoices(sql: Sql, portfolioId: string): Promise<Vaca
     for (const r of rows) out.set(r.home_id, [...(out.get(r.home_id) ?? []), to(r)]);
     return out;
   };
-  const live = (await sql<{ data: { on?: boolean } }[]>`SELECT data FROM portal_cache WHERE name = ${LIVE}`)[0]?.data.on === true;
+  const switches = await sql<{ name: string; data: { on?: boolean } }[]>`SELECT name, data FROM portal_cache WHERE name IN (${LIVE}, ${PROGRESS})`;
+  const isOn = (name: string) => switches.find((s) => s.name === name)?.data.on === true;
   const comments = await sql<{ home_id: string; unit_id: string; key: string; said_on: string | null; text: string }[]>`
     SELECT home_id, unit_id, key, said_on::text, text FROM portal_visitor_comment WHERE portfolio_id = ${portfolioId} ORDER BY said_on DESC NULLS LAST, key`;
   const bids = await sql<{ home_id: string; id: string; work: string; vendor: string; cents: string; shown: boolean; on: string }[]>`
     SELECT home_id, id, work, vendor, cents, shown, (created_at AT TIME ZONE 'America/Chicago')::date::text AS on FROM portal_bid
     WHERE portfolio_id = ${portfolioId} AND created_at > now() - ${`${BID_DAYS} days`}::interval ORDER BY created_at, id`;
   return {
-    live, comments: group([...comments], (r) => ({ unit: r.unit_id, key: r.key, on: r.said_on, text: r.text })),
+    live: isOn(LIVE), progress: isOn(PROGRESS), comments: group([...comments], (r) => ({ unit: r.unit_id, key: r.key, on: r.said_on, text: r.text })),
     bids: group([...bids], (r) => ({ id: r.id, work: r.work, vendor: r.vendor, cents: Number(r.cents), shown: r.shown, on: r.on })),
   };
 }
@@ -125,16 +127,16 @@ export function mountVacant(app: Hono<any>, d: Deps) {
     return c.json({ ok: true });
   });
 
-  // One switch for every owner: staff turn it on once the numbers were compared with the tools.
-  app.post('/vacant/live', async (c) => {
+  // Two switches for every owner: staff turn each on once a home was compared with the tools.
+  for (const [path, name] of [['/vacant/live', LIVE], ['/progress/live', PROGRESS]] as const) app.post(path, async (c) => {
     const user = c.get('user') as { id: string; staff: boolean } | null;
     if (!user) return apiError(c, 401, 'signed_out', 'Please sign in.');
     if (!user.staff) return apiError(c, 403, 'forbidden', 'Only Westrom staff can change this.');
     const b = await read(c);
     if (typeof b?.on !== 'boolean') return apiError(c, 400, 'invalid', 'Choose on or off.');
-    await sql`INSERT INTO portal_cache (name, data, fetched_at) VALUES (${LIVE}, ${sql.json({ on: b.on })}, now())
+    await sql`INSERT INTO portal_cache (name, data, fetched_at) VALUES (${name}, ${sql.json({ on: b.on })}, now())
               ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`;
-    await d.audit(c, b.on ? 'vacant_live_on' : 'vacant_live_off', user.id);
+    await d.audit(c, `${name}_${b.on ? 'on' : 'off'}`, user.id);
     return c.json({ ok: true });
   });
 }

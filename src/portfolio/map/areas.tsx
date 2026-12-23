@@ -7,6 +7,7 @@ import { HomePicture, homeLine } from '../sections';
 import { FLOORS, StoryChapter, type FloorKey } from '../story';
 import { clock, daysFrom, fmtDate, fmtMonth, money } from '../ui';
 import { HomeFacts } from './HomeFacts';
+import { ProgressDesk } from './ProgressDesk';
 import { VacantDesk } from './VacantDesk';
 import { RepairPhotos, type ChoosePhotos } from './RepairPhotos';
 import { floorName, floorOf, storyFor } from './homeStory';
@@ -157,6 +158,7 @@ export function HomesArea({ portfolio, perms, onOpen, choose: desk }: { portfoli
         </div>
         <HomeFacts key={`f-${chosen.id}`} home={chosen} portfolio={portfolio} perms={perms} />
         {desk && chosen.desk && <VacantDesk key={`d-${chosen.id}`} home={chosen} choose={desk} />}
+        {desk && chosen.tools && <ProgressDesk key={`p-${chosen.id}`} home={chosen} choose={desk} />}
         <div className="mx-embed is-navy"><StoryChapter key={chosen.id} story={story} today={today} /></div>
       </div>
     );

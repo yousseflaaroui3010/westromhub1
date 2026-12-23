@@ -301,6 +301,12 @@ describe.skipIf(!url)('an empty home over HTTP', () => {
     expect(s.units[0].listing).toMatchObject({ showings: 3, applications: 1, askingCents: 189_500, daysOnMarket: 14 });
     expect(s.visits).toEqual(['2026-12-14', '2026-12-03']); // the one before the move-out was another turnover's
     expect(s.desk).toMatchObject({ live: false, showings: true, visits: true, comments: [{ key: A, shown: false }, { shown: false }] });
+    // Progress has its own switch: only staff press it, and showings do not turn on with it.
+    expect((await post('/progress/live', { on: true }, OWNER)).status).toBe(403);
+    expect((await post('/progress/live', { on: 'yes' })).status).toBe(400);
+    expect((await post('/progress/live', { on: true })).status).toBe(200);
+    expect((await home(OWNER)).visits).toBeUndefined();
+    expect((await sql`SELECT count(*)::int AS n FROM portal_audit WHERE action = 'progress_live_on'`)[0].n).toBe(1);
     expect(o.units[0].listing).toBeUndefined();
     expect([o.visits, o.units[0].said, o.bids, o.desk]).toEqual([undefined, undefined, undefined, undefined]);
     expect(JSON.stringify(o)).not.toMatch(/Loved the yard|Pat Example|showings/);

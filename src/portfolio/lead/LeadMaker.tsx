@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttri
 import { ArrowRight, MapPin, Phone } from 'lucide-react';
 import { call } from '../api';
 import { money } from '../ui';
-import { agoSay } from './LeadCard';
+import { agoSay, StageLine } from './LeadCard';
 import {
   FAST_DAYS, WAIT_DAYS, cityNote, draftOf, factsNow, factsOf, isTheirs, priceFacts, webFacts, whyNot, formOf, leadOption, middle, oddPrice, pageOf, pageWith, phoneSay, readFacts, readPrices, startPrices, stateOf, telOf, typedPlace,
   websiteLeads, websiteLine, whatChanged, withZip,
-  type CountyHome, type Facts, type LeadRow, type Look, type NewLead, type Place, type PriceForm, type Prices, type State, type Wrong,
+  type CountyHome, type Facts, type LeadRow, type Look, type NewLead, type Place, type PriceForm, type Prices, type State, type Wrong, rentAsk, type PlatformRent,
 } from './desk';
 
 /* Making a page: from someone who used the website, or from an address. */
@@ -47,6 +47,7 @@ function WebsiteLead({ n, on, setOn, ...rest }: { n: NewLead; on: boolean; setOn
         <div><h3>{who}</h3></div>
         <em>{agoSay(Date.parse(n.at), rest.now)}</em>
       </div>
+      {n.email && <StageLine stage={n.stage} />}
       {line && <p className="lx-muted">{line}</p>}
       {n.estimate && <p className="lx-muted is-next">We told them {money(n.estimate.low * 100)} to {money(n.estimate.high * 100)} a month</p>}
       {on && page && n.pageId && <p className="lx-warn">Someone here just made their page.</p>}
@@ -253,6 +254,17 @@ function Details({ place, home, why, theirs = false, error: before, from, fix, o
     return () => { live = false; window.clearTimeout(id); };
   }, [zip, size, f.beds]);
 
+  // The staff platform's own price, beside ours. Only for a whole address that has stood a moment.
+  const [theirRent, setTheirRent] = useState<{ of: string; rent: PlatformRent | null } | null>(null);
+  const ask = JSON.stringify(rentAsk(f));
+  useEffect(() => {
+    if (ask === 'null') return;
+    let live = true;
+    const id = window.setTimeout(() => void call<{ rent: PlatformRent | null }>('/leads/rent', JSON.parse(ask)).then((r) => { if (live && r.ok) setTheirRent({ of: ask, rent: r.data.rent }); }), 1500);
+    return () => { live = false; window.clearTimeout(id); };
+  }, [ask]);
+  const rent = theirRent?.of === ask ? theirRent.rent : null;
+
   const to = fix?.lead ?? leads.find((l) => l.id === whose), toState = to && stateOf(to, now);
   const there = pageWith(leads, f);
   const rents = near.map((n) => n.rentCents);
@@ -331,6 +343,7 @@ function Details({ place, home, why, theirs = false, error: before, from, fix, o
       <div role="status">{offer && JSON.stringify(offer) !== key && <p className="lx-warn">With these facts we would start at {money(Number(offer.fastRent) * 100)} and {money(Number(offer.waitRent) * 100)}. <button type="button" className="mx-link" onClick={() => { settled.current = priceFacts(f); setPrices(offer); setOffer(null); setSuggested(true); }}>Use these prices</button></p>}</div>
       {fix && <p className="lx-muted">{toState === 'open' ? 'Their page is open: they see this at once.' : 'They see nothing until you open the page.'}</p>}
       <p className="lx-muted" role="status">{told && key === JSON.stringify(formOf(told.fast, told.wait)) ? 'These start from what our website told them. ' : suggested ? 'A start from our own rents nearby. ' : ''}Check both prices and days against your market report: the page gives them as yours.</p>
+      {rent && <p className="lx-muted" role="status">The staff platform suggests <b>{money(rent.cents)}</b>. {rent.homes} of our homes like it rent for {money(rent.lowCents)} to {money(rent.highCents)}.</p>}
       {near.length > 0 && (
         <details className="lx-near"><summary>{near.length} of our homes nearby rent for {money(Math.min(...rents))} to {money(Math.max(...rents))}</summary>
           <table className="lx-table"><thead><tr><th scope="col">Street</th><th scope="col">Size</th><th scope="col">Rent</th></tr></thead><tbody>{near.map((n, i) => <tr key={i}><td>{n.street}</td><td>{n.sqft ? `${n.sqft.toLocaleString('en-US')} sq ft` : ''}</td><td>{money(n.rentCents)}</td></tr>)}</tbody></table>

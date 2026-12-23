@@ -83,6 +83,7 @@ export const DEMO_STORY: HomeStory = {
     },
     { floor: 'ready', state: 'done', title: 'We checked the empty home', date: '2026-11-12', note: 'Also on Nov 4.' },
     { floor: 'ready', state: 'done', title: 'You approved the work', date: '2026-11-10', note: 'By phone with your property manager. Total $3,970.' },
+    { floor: 'ready', state: 'now', title: '6 tasks done so far', date: '2026-11-14', note: 'Stage 3 of 5.' },
     { floor: 'ready', state: 'done', title: 'Painting finished', date: '2026-11-13', proof: { label: '12 photos' } },
     { floor: 'ready', state: 'now', title: 'Carpet going in', date: '2026-11-15', note: 'Bedrooms 2 and 3, today.' },
     { floor: 'ready', state: 'next', title: 'Deep clean', date: '2026-11-17' },

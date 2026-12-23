@@ -172,6 +172,24 @@ export function storyFor(h: Home, today: Date, real = false, facts: StoryFacts =
     ms.push({ floor: 'movein', state: 'now', title: next.moveIn ? 'Move-in date' : next.start ? 'The lease starts' : 'No move-in date on record yet', date: next.moveIn ?? next.start ?? undefined });
   }
 
+  // Our own steps and the inspections (the staff platform). Counts and days only: how many tasks are still to come is
+  // not known, and a part we closed is not always a part that went as planned.
+  const mine = h.progress?.find((p) => p.label === (u?.label ?? null)) ?? (h.units.length === 1 ? h.progress?.[0] : undefined);
+  for (const s of mine?.steps ?? []) {
+    // Work begun for a floor the home has not reached yet: that floor is still to come, and says nothing.
+    if (order(s.floor) > at) continue;
+    const now = s.floor === current && !s.closed;
+    if (!s.tasks && !(now && s.number)) continue;
+    // On a floor the home has left, only what was done: "stage 3 of 7" there would say it is still at it.
+    ms.push({ floor: s.floor, state: now ? 'now' : 'done', title: s.tasks ? `${s.tasks} ${s.tasks === 1 ? 'task' : 'tasks'} done${now ? ' so far' : ''}` : 'Our work has started',
+      date: s.lastDone ?? s.opened ?? undefined, note: now && s.number && s.of ? `Stage ${s.number} of ${s.of}.` : undefined });
+  }
+  const turning = at >= order('moveout');
+  for (const i of [...(mine?.inspections ?? [])].reverse()) {
+    if (i.kind === 'MOVE_OUT') { if (turning && !fileOf('walk').length) ms.push({ floor: 'moveout', state: 'done', title: 'Move-out inspection done', date: i.on }); }
+    else if (!turning) ms.push({ floor: 'lived', state: 'done', title: i.kind === 'MOVE_IN' ? 'Move-in inspection done' : 'We inspected the home', date: i.on });
+  }
+
   // The home stands empty: the days we checked it, on the floor it is on.
   const [checked, ...before] = h.visits ?? [];
   if (checked && !lease) {

@@ -10,6 +10,7 @@ import { rentvineClient } from './rentvine/sync';
 import { googleStreetView } from './portal/streetview';
 import { propertyMeld } from './portal/meld';
 import { rentEngine } from './portal/showings';
+import { staffPlatform } from './portal/platform';
 import { zInspector } from './portal/walks';
 import { tarrantCounty } from './portal/county';
 import { n8nCodeSender, n8nQuestionSender } from './portal/send';
@@ -160,6 +161,9 @@ async function main() {
       // or app_secret google_maps_api_key (a Google Maps Platform key with the Street View Static API on).
       melds: meld,
       meldFiles: meld,
+      // The staff platform answers for LeadSimple, ClickUp, zInspector and RentEngine: app_secret staff_platform_key,
+      // the same key as in its Settings, Connections, "Owner site". Without it nothing is said.
+      platform: staffPlatform(() => readSecret(sql, 'staff_platform_key')),
       // Showings (RentEngine) and visits to empty homes (zInspector), read only. Without a key each says nothing.
       showings: rentEngine(() => readSecret(sql, 'rentengine_api_key')),
       walks: zInspector(() => readSecret(sql, 'zinspector_api_key'), 'https://wgcassetguide.com'),
