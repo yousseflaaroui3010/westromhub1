@@ -32,6 +32,7 @@ import type { StreetView } from './streetview';
 import type { County } from './county';
 import { connector } from './connector';
 import { mountLeads } from './leads';
+import { MAX_REPORT } from './leadExtras';
 import { askNow, asTyped, closeQuestion, DEFAULT_TEAM, isTopic, ourMailbox, stateOf, stuckQuestions, teamOf, type QuestionSender, type TeamMember } from './ask';
 import { photoOf } from './photos';
 import { addVacant, buildPortfolio, catalog, fileList, freshenLists, inTurnover, loadLists, LISTS_VERSION, parseFile, recordFiles, RENTVINE_CDN, SNAPSHOT_VERSION, type CatalogEntry, type Estimator, type Lists, type PortfolioData, type RvApi } from './rentvine';
@@ -121,11 +122,13 @@ export function portalRoutes(deps: PortalDeps) {
     if (c.req.method === 'POST' && !c.req.header('Origin')) return apiError(c, 403, 'origin_required', 'Not allowed.');
     return next();
   });
-  // A home's picture, or a repair's (staff), may be up to 8 MB; everything else is a small form.
+  // A home's picture, or a repair's (staff), may be up to 8 MB, a lead's sales report 10; everything else is a small form.
   const PHOTO_POST = /^\/api\/portal\/portfolios\/\d{1,12}\/(photo\/\d{1,12}|repairs\/\d{1,15}\/photos\/\d{1,15})$/;
   const small = bodyLimit({ maxSize: 8 * 1024, onError: (c) => apiError(c, 413, 'payload_too_large', 'Request too large.') });
   const photoSized = bodyLimit({ maxSize: MAX_UPLOAD, onError: (c) => apiError(c, 413, 'payload_too_large', 'That picture is too large. Please use one under 8 MB.') });
-  app.use('*', (c, next) => (c.req.method === 'POST' && PHOTO_POST.test(c.req.path) ? photoSized(c, next) : small(c, next)));
+  const REPORT_POST = /^\/api\/portal\/leads\/[0-9a-f-]{36}\/report$/;
+  const reportSized = bodyLimit({ maxSize: MAX_REPORT, onError: (c) => apiError(c, 413, 'payload_too_large', 'That file is too large. A report can be 10 MB at most.') });
+  app.use('*', (c, next) => (c.req.method !== 'POST' ? small : PHOTO_POST.test(c.req.path) ? photoSized : REPORT_POST.test(c.req.path) ? reportSized : small)(c, next));
 
   // Who is signed in (or null).
   app.use('*', async (c, next) => {

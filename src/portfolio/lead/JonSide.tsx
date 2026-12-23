@@ -3,6 +3,7 @@ import { ArrowRight, Check, MapPin } from 'lucide-react';
 import { HouseArt } from '../HouseArt';
 import { reducedMotion } from '../ui';
 import { LeadCard } from './LeadCard';
+import { LeadExtras } from './LeadExtras';
 import { LEADS, findAddress, forget, openedBy, type Lead } from './lead';
 import './lead.css';
 import './desk.css';
@@ -28,6 +29,7 @@ export function JonSide({ onOpen }: { onOpen: (lead: string, index: number) => v
       <h2 className="mx-group-head">Who opened what</h2>
       <ul className="lx-leads">{rows.map(({ lead, log }) => (
         <LeadCard key={lead.key} name={lead.name} line={lead.homes.map((h) => h.home.address).join(' · ')} log={log} now={now}>
+          <LeadExtras name={lead.name} report={lead.report} video={lead.video ? { site: 'loom', id: 'sample', added: '2026-11-13' } : null} see={lead.report?.href} />
           <div className="lx-lead-foot">
             <button type="button" className="mx-btn" onClick={() => onOpen(lead.key, 0)}>Open their page <ArrowRight size={16} aria-hidden="true" /></button>
             {log.length > 0 && <button type="button" className="mx-link" onClick={() => { forget(lead.key); setNow(Date.now()); }}>Start over</button>}

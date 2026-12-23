@@ -88,6 +88,19 @@
 .lx-paper b { display: block; font-size: 16px; }
 .lx-paper small { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
 
+/* What staff made for this lead: a video, and the sales report */
+.lx-own { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; }
+.lx-own > * { max-width: 640px; }
+.lx-papers.is-own { grid-template-columns: minmax(0, 1fr); }
+.lx-papers.is-own a { padding: 20px 18px; border: 2px solid var(--hue) !important; }
+.lx-video { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; aspect-ratio: 16 / 9; padding: 16px; border: 0; border-radius: 22px; background: var(--hue) !important; color: #fff !important; text-align: center; }
+iframe.lx-video { padding: 0; background: #16171a !important; }
+.lx-video b { font-size: 18px; line-height: 1.4; }
+.lx-video small { font-size: 14.5px; }
+.lx-play { display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 8px; border-radius: 50%; background: #fff; color: var(--hue); transition: scale 0.2s var(--ease); }
+.lx-play svg { fill: currentColor; translate: 2px 0; }
+.lx-video:hover .lx-play { scale: 1.06; }
+
 /* Ask */
 .lx-ask { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 10px 8px 20px; border-radius: 32px; background: #fff; border: 2px solid var(--rule); transition: border-color 0.2s; }
 .lx-ask:focus-within { border-color: var(--hue, var(--ink)); }

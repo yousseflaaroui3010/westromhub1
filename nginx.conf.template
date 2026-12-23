@@ -93,7 +93,8 @@ server {
     # CSP: no inline script. challenges.cloudflare.com = Turnstile bot check.
     # style-src keeps 'unsafe-inline' (React style props + the widgets' shadow
     # DOM <style> tags); that is much lower risk than inline script.
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.loom.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com https://challenges.cloudflare.com; worker-src blob: 'self'; frame-src https://www.loom.com https://challenges.cloudflare.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    # frame-src: the bot check, and the three players a lead page's video may use.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.loom.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com https://challenges.cloudflare.com; worker-src blob: 'self'; frame-src https://www.loom.com https://www.youtube-nocookie.com https://player.vimeo.com https://challenges.cloudflare.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
 
     root /usr/share/nginx/html;
 
@@ -166,7 +167,7 @@ server {
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
         add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.loom.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com https://challenges.cloudflare.com; worker-src blob: 'self'; frame-src https://www.loom.com https://challenges.cloudflare.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.loom.com; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com https://challenges.cloudflare.com; worker-src blob: 'self'; frame-src https://www.loom.com https://www.youtube-nocookie.com https://player.vimeo.com https://challenges.cloudflare.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
         try_files /app.html =404;
     }
 
@@ -245,6 +246,16 @@ server {
         limit_conn api_conn 8;
         error_page 429 = @rate_limited;
         client_max_body_size 9m;
+        proxy_read_timeout 90s;
+        include /etc/nginx/conf.d/api-proxy.inc;
+    }
+
+    # Staff adding a sales report (PDF, 10 MB at most) to a lead's page (the API checks staff, size and type).
+    location ~ ^/api/portal/leads/[0-9a-f-]+/report$ {
+        limit_req  zone=api_portal burst=40 nodelay;
+        limit_conn api_conn 8;
+        error_page 429 = @rate_limited;
+        client_max_body_size 11m;
         proxy_read_timeout 90s;
         include /etc/nginx/conf.d/api-proxy.inc;
     }

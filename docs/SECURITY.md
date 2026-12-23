@@ -323,6 +323,13 @@ or remove is written to `portal_audit`.
   county's city is the one asked for; otherwise a person picks.
 - **Emails typed on a lead page** are used for that question only: the link may have been passed on.
 - **Pictures** (Google bills each): at most 60 a day per page and 1,500 a day for all pages.
+- **A sales report and a video** (`leadExtras.ts`), added by staff to one page. The report is a PDF of 10 MB at most (nginx
+  allows 11 MB on that path only), checked by its first bytes, kept in `portal_lead_report` and deleted when it is taken
+  off. It leaves by one route, `/api/portal/lead/<token>/report`, with the page's own rules: a draft, closed or old page
+  gives a stranger nothing. No list of pages and no assistant ever gets the file. A video is a Loom, YouTube or Vimeo
+  link: only its number is kept and the page writes the player's address itself; the player loads when the lead presses
+  play. The CSP's `frame-src` names those three players. Each step is in `portal_audit` (`lead_report_*`,
+  `lead_video_*`).
 - **County file**: read from disk, checked before it replaces the good one, refreshed in the background.
 - **Assistant connector** (`/api/mcp`, `api/src/portal/connector.ts`): staff ask Claude or Grok to look up a home, draft
   a page, or read who opened what. That includes leads' names, emails and phone numbers. The person signs in at

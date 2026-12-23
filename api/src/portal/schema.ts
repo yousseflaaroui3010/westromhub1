@@ -175,6 +175,15 @@ CREATE TABLE IF NOT EXISTS portal_lead (
 ALTER TABLE portal_lead ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
 -- The website leads (lead.submission_id) this page is for: someone may use the form once per home.
 ALTER TABLE portal_lead ADD COLUMN IF NOT EXISTS submission_ids uuid[] NOT NULL DEFAULT '{}';
+-- A video staff added: { site, id, hash, at }, never the link that was pasted (portal/leadExtras.ts).
+ALTER TABLE portal_lead ADD COLUMN IF NOT EXISTS video jsonb;
+-- The sales report (a PDF) staff added to one page. Taking it off deletes it.
+CREATE TABLE IF NOT EXISTS portal_lead_report (
+  lead_id        uuid PRIMARY KEY REFERENCES portal_lead(id) ON DELETE CASCADE,
+  bytes          bytea NOT NULL,
+  added_by       bigint REFERENCES portal_user(id) ON DELETE SET NULL,
+  added_at       timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS portal_lead_event (
   id             bigserial PRIMARY KEY,
   lead_id        uuid NOT NULL REFERENCES portal_lead(id) ON DELETE CASCADE,

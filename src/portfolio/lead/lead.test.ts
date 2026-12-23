@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ANSWERS, DEMO_TEAM, LEADS, OFFICE, PAPERS, PLAN, RESERVE, TEAM, TOPIC, answersFor, askBody, askSaid, at, callNote, callWords, compare, failure, findAddress, firstVisit, firstYear, forget, isLead, keepEmail, leadBy, month, myEmail,
-  openedBy, personFor, personOf, plan, priceName, record, whenSettled,
+  openedBy, papersSay, personFor, personOf, plan, playerOf, priceName, record, reportPaper, whenSettled, type Video,
 } from './lead';
 import { labelSpot } from '../near';
 
@@ -272,5 +272,37 @@ describe('a price they chose', () => {
     expect(said).toEqual([0.3]);
     price.set(1); price.stop(); vi.advanceTimersByTime(5000);
     expect(said).toEqual([0.3]);
+  });
+});
+
+describe('the sales report and the video made for one lead', () => {
+  const videos: Video[] = [{ site: 'loom', id: '0123456789abcdef0123456789abcdef', hash: null }, { site: 'youtube', id: 'a-b_C1d2E3f', hash: null }, { site: 'vimeo', id: '123456789', hash: 'ab12cd34ef' }];
+
+  it('plays from the three players the web server allows, and never by itself', () => {
+    expect(videos.map(playerOf)).toEqual(['https://www.loom.com/embed/0123456789abcdef0123456789abcdef', 'https://www.youtube-nocookie.com/embed/a-b_C1d2E3f', 'https://player.vimeo.com/video/123456789?dnt=1&h=ab12cd34ef']);
+    const page = readFileSync(join(__dirname, 'LeadExperience.tsx'), 'utf8');
+    for (const text of [page, ...videos.map(playerOf)]) expect(text).not.toMatch(/autoplay/i);
+    // Every page's rules, both places in the file: these players, the bot check, and nothing wider.
+    const frames = [...readFileSync(join(__dirname, '../../../nginx.conf.template'), 'utf8').matchAll(/frame-src ([^;]+);/g)].map((m) => m[1].split(' '));
+    expect(frames).toHaveLength(2);
+    for (const f of frames) expect([...f].sort()).toEqual([...videos.map((v) => new URL(playerOf(v)).origin), 'https://challenges.cloudflare.com'].sort());
+  });
+
+  it('shows on the map and among the papers only when it is there', () => {
+    const report = { added: '2026-12-22', href: '/x' }, video = videos[0];
+    expect(papersSay({})).toBe(papersSay({ report: null, video: null }));
+    expect(papersSay({})).not.toMatch(/report|video/i);
+    expect([papersSay({ report }), papersSay({ video }), papersSay({ report, video })]).toEqual(['Your sales report', 'A video for you', 'Report and video']);
+    expect(reportPaper(report)).toEqual({ key: 'report-2026-12-22', name: 'Sales report for your home', line: 'Added December 22, 2026.', href: '/x' });
+    expect(PAPERS.some((p) => /sales report/i.test(p.name))).toBe(false);
+  });
+
+  it('is what the call starts from once they opened it', () => {
+    expect(callNote([{ t: 1, kind: 'paper', key: 'report-2026-12-22', label: 'Sales report for your home' }])).toContain('the sales report');
+  });
+
+  it('is a marked sample in the demo, on one lead only', () => {
+    expect(LEADS.map((l) => [l.key, !!l.report, l.video ?? null])).toEqual([['priya', true, 'sample'], ['marcus', false, null]]);
+    expect(readFileSync(join(__dirname, '../../../public', LEADS[0].report!.href)).subarray(0, 5).toString()).toBe('%PDF-');
   });
 });

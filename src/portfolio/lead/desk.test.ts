@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LeadCard, noteFor } from './LeadCard';
+import { LeadExtras, type ExtraActions } from './LeadExtras';
 import {
-  alreadySay, arrange, cityNote, draftOf, factsNow, factsOf, isTheirs, priceFacts, webFacts, whyNot, formOf, leadOption, madeSay, offeredEmail, oddPrice, pageOf, pageWith, phoneSay, pricesBody, readFacts, readPrices, samePage, sorted, startPrices,
+  MAX_REPORT, alreadySay, arrange, checkReport, cityNote, extraSay, readsAsVideo, draftOf, factsNow, factsOf, isTheirs, priceFacts, webFacts, whyNot, formOf, leadOption, madeSay, offeredEmail, oddPrice, pageOf, pageWith, phoneSay, pricesBody, readFacts, readPrices, samePage, sorted, startPrices,
   stateOf, telOf, typedPlace, websiteLeads, websiteLine, whatChanged, withZip,
   type CountyHome, type LeadHomeRow, type LeadRow, type NewLead,
 } from './desk';
@@ -232,5 +233,44 @@ describe('what may be sent', () => {
     expect(readFacts({ ...f, name: '' }, true)).toMatchObject({ field: 'name' });
     expect(readFacts({ ...f, name: '' }, false)).toMatchObject({ city: 'Haslet' });
     expect(readFacts({ ...f, email: 'june@' }, true)).toMatchObject({ field: 'email' });
+  });
+});
+
+describe('adding a sales report and a video', () => {
+  const report = { added: '2026-12-22' }, video = { site: 'loom' as const, id: 'x', added: '2026-12-20' };
+  const act = (open: boolean): ExtraActions => ({ busy: false, open, onReport: async () => true, onVideo: async () => true, onRemove: async () => true });
+  const shown = (p: Partial<Parameters<typeof LeadExtras>[0]>) => renderToStaticMarkup(createElement(LeadExtras, { name: 'June Sample', ...p })).replace(/<span class="mx-sr">[^<]*<\/span>/g, '');
+  const doors = (html: string) => [...html.matchAll(/<(?:button|a) [^>]*>([^<]*)</g)].map((m) => m[1]);
+
+  it('offers what fits the page', () => {
+    expect(doors(shown({ act: act(true) }))).toEqual(['Add a sales report', 'Add a video']);
+    expect(doors(shown({ act: act(true), report, video, see: '/x' }))).toEqual(['See it', 'Replace', 'Remove', 'Replace', 'Remove']);
+    expect(shown({ act: act(true), report, video })).toMatch(/Added Dec 22, 2026.*Loom, added Dec 20, 2026/);
+    // Closed: a file can still be deleted, nothing can be added. With nothing there, nothing shows.
+    expect(doors(shown({ act: act(false), report }))).toEqual(['Remove']);
+    expect(shown({ act: act(false) })).toBe('');
+    // The demo shows them and changes nothing.
+    expect(doors(shown({ report, video, see: '/demo/sales-report.pdf' }))).toEqual(['See it']);
+  });
+
+  it('checks the file before it is sent', async () => {
+    expect(await checkReport(new Blob(['%PDF-1.7 x']))).toBeNull();
+    expect(await checkReport(new Blob(['PK a Word file']))).toMatch(/not a PDF/);
+    expect(await checkReport(new Blob([new Uint8Array(MAX_REPORT + 1)]))).toMatch(/10 MB at most/);
+  });
+
+  it('takes a link that looks like a video, and leaves the rest to the API', () => {
+    for (const ok of ['https://www.loom.com/share/abc', 'youtu.be/abc', ' https://vimeo.com/1 ']) expect(readsAsVideo(ok)).toBe(true);
+    for (const bad of ['', 'loom', 'https://evil.example/loom.com/x', 'https://loom.com.evil.example/x', 'javascript:alert(1)']) expect(readsAsVideo(bad)).toBe(false);
+  });
+
+  it('says the lead sees it only when they do, and what someone else did meanwhile', () => {
+    expect(extraSay('June', 'report', 'on', 'open')).toBe('The sales report is on June’s page.');
+    for (const s of ['draft', 'expired'] as const) expect(extraSay('June', 'video', 'on', s)).toBe('The video is added. June sees it once the page is open.');
+    expect(extraSay('June', 'report', 'off', 'open')).toBe('The sales report is deleted.');
+    expect(whatChanged(page('a'), page('a', { report }))).toContain('the sales report was added');
+    expect(whatChanged(page('a', { report, video }), page('a', { report }))).toContain('the video was removed');
+    // A price form open meanwhile keeps what was typed: the homes and prices are the same.
+    expect(samePage(page('a'), page('a', { report }))).toBe(true);
   });
 });
