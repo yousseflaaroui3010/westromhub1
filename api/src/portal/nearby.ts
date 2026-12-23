@@ -11,9 +11,12 @@ const streetName = (address: string) => address.split(',')[0].replace(/^\d+\S*\s
 
 /**
  * Over, though Rentvine still calls it active (it does for weeks: the deposit, the last bills): its move-out date has
- * passed. A date from before this lease began is an earlier tenancy's.
+ * passed. A date from before these tenants moved in is an earlier tenancy's (a renewal moves the start, not the move-in).
  */
-export const isOver = (l: LeaseRow, today: string): boolean => !!l.moveOut && l.moveOut < today && l.moveOut > (l.start ?? '');
+export const isOver = (l: LeaseRow, today: string): boolean => !!l.moveOut && l.moveOut < today && l.moveOut > (l.moveIn && l.moveIn < (l.start ?? '') ? l.moveIn : l.start ?? '');
+
+/** Renewed, and all we have is the rate the home was once listed at: not what it rents for today. */
+const oldRate = (l: LeaseRow): boolean => !!l.listRate && !!l.moveIn && !!l.start && Date.parse(l.start) - Date.parse(l.moveIn) > 60 * 86_400_000;
 
 /**
  * Each unit's lease in force: of several active ones (a renewal signed early), the last that has begun, or else the
@@ -45,8 +48,8 @@ export function rentsNear(lists: Lists | null, q: { zip: string; sqft: number | 
   const homes = new Map(lists.properties.filter((p) => p.zip === q.zip && (!q.not || p.portfolioId !== q.not)).map((p) => [p.id, p]));
   const lease = currentLeases(lists.leases);
   const all = lists.units.flatMap((u) => {
-    const p = homes.get(u.propertyId), rent = lease.get(u.id)?.rentCents;
-    if (!p || !rent || rent < 30_000 || rent > 2_000_000) return [];
+    const p = homes.get(u.propertyId), l = lease.get(u.id), rent = l?.rentCents;
+    if (!p || !l || oldRate(l) || !rent || rent < 30_000 || rent > 2_000_000) return [];
     if (q.sqft && u.sqft && Math.abs(u.sqft - q.sqft) > q.sqft * 0.25) return [];
     if (q.sqft && !u.sqft) return [];
     if (q.beds && u.beds && Math.abs(u.beds - q.beds) > 1) return [];

@@ -6,7 +6,7 @@ import { createApp } from '../app';
 import { migrate, type Sql } from '../db';
 import { MemoryStore } from '../security/store';
 import { tokenHash } from './crypto';
-import { addVacant, buildPortfolio, inTurnover, SNAPSHOT_VERSION, type Lists, type PortfolioData, type RvApi } from './rentvine';
+import { addVacant, buildPortfolio, inTurnover, parseLease, SNAPSHOT_VERSION, type Lists, type PortfolioData, type RvApi } from './rentvine';
 import { commentsOf, plainComment, rentEngine, type Showings } from './showings';
 import { rentsNear } from './nearby';
 import { emptySince, priceOf } from './vacant';
@@ -171,6 +171,39 @@ describe('a portfolio with an empty home', () => {
     // The evening of the move-out day in Texas (the 1st, by UTC): still that day.
     const evening = Date.parse('2026-12-01T03:00:00Z');
     expect((await buildPortfolio(api, lists([gone]), '501', null, null, { now: evening })).homes[0].units[0].lease).not.toBeNull();
+  });
+
+  it('knows a tenant who renewed early from a next tenant', async () => {
+    const start = '2027-02-01', unit = async (l: Lists) => (await build(l)).homes[0].units[0];
+    expect((await unit(lists([lease('1', 'u1', { start, moveIn: '2025-01-18' })]))).lease).not.toBeNull();
+    expect((await unit(lists([lease('1', 'u1', { start })]))).lease).not.toBeNull(); // no move-in date, and nobody left
+    expect((await unit(lists([lease('1', 'u1', { start }), lease('2', 'u1', { primary: 3, moveOut: '2026-11-30' })]))).lease).toBeNull();
+    // Renewed, then left before the new term began.
+    expect((await unit(lists([lease('1', 'u1', { start, moveIn: '2025-01-18', moveOut: '2026-12-05' })]))).lease).toBeNull();
+  });
+
+  it('shows the rent the tenant is charged, not the rate the home was once listed at', async () => {
+    const l = lists([lease('1', 'u1', { start: '2026-07-01', moveIn: '2020-07-01', rentCents: 150_000, listRate: true })]);
+    const row = (amount: string, name: string, x = {}, isRent: unknown = 0) => ({ recurringCharge: { amount, description: name, frequency: 1, startDate: '2026-11-01', endDate: null, ...x }, account: { name, isRent } });
+    const answer = [row('2250.00', 'Rent/Lease Income', {}, 1), row('50.00', 'Pet Rent', {}, 1), row('45.95', 'Resident Benefit Package'), row('1500.00', 'Rent', { endDate: '2026-10-31' }), row('2400.00', 'Rent', { startDate: '2027-07-01' }), row('90.00', 'Rent', { frequency: 12 })];
+    let asked = 0, down = false;
+    const charged: RvApi = { ...api, get: async (path) => { if (path !== 'leases/1/recurring-charges') return []; asked++; if (down) throw new Error('429'); return answer; } };
+    const read = (before: Awaited<ReturnType<typeof buildPortfolio>> | null, now: number) => buildPortfolio(charged, l, '501', null, null, { now, before });
+    const first = await read(null, NOW), rent = (d: typeof first) => d.homes[0].units[0].rentCents;
+    expect(rent(first)).toBe(225_000);
+    expect([rent(await read(first, NOW + 3600_000)), asked]).toEqual([225_000, 1]); // kept with the home, not asked again within the day
+    down = true;
+    expect(rent(await read(first, NOW + 25 * 3600_000))).toBe(225_000);
+    // Another tenant's rent is never carried over.
+    l.leases = [lease('2', 'u1', { start: '2026-12-10', moveIn: '2026-12-10', rentCents: 199_000 })];
+    expect(rent(await read(first, NOW + 25 * 3600_000))).toBe(199_000);
+  });
+
+  it("reads the lease's own rent before the unit's, and leaves an old rate out of the rents nearby", () => {
+    const row = (rent?: string) => parseLease({ lease: { leaseID: 1, unitID: 'u1', startDate: '2026-07-01', moveInDate: '2020-07-01', rent }, unit: { rent: '1495.00' } })!;
+    expect([row('2250.00').rentCents, row().rentCents, row().listRate, row('2250.00').listRate]).toEqual([225_000, 149_500, true, undefined]);
+    const near = (l: ReturnType<typeof row>) => rentsNear(lists([{ ...l, primary: 2 }] as never), { zip: '76179', sqft: 1500, beds: 3 }).map((n) => n.rentCents);
+    expect([near(row('2250.00')), near(row()), near({ ...row(), moveIn: '2026-07-01' })]).toEqual([[225_000], [], [149_500]]);
   });
 
   it('keeps the notice after the tenant left, and does not count their rent as one nearby', async () => {

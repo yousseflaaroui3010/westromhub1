@@ -21,7 +21,7 @@ Read from the code of both on 2026-12-23.
 | A home of another size | Its rent is scaled to this home's size | Its rent is used as it is |
 | The price | One: the middle one. The lowest and highest rent beside it | Two: a quarter of the way up the rents, and three quarters |
 | Rounding | To $25 | To $25, and the two at least $50 and 5% apart. A lead page then goes to $10 |
-| The rent of a home | What the tenant is charged now, from Rentvine's running charges | The website index: the rent on the lease. The owner page and lead pages: the unit's rent |
+| The rent of a home | What the tenant is charged now, from Rentvine's running charges | The website index, and the homes nearby on owner and lead pages: the rent on the lease, else the unit's. An owner's own homes: what the tenant is charged now |
 | Our own test homes | Left out | Not left out |
 
 ## One example, invented
@@ -50,8 +50,9 @@ Two things it needs are not in what this app reads:
 
 1. **Where each home is.** The staff app asks MapTiler for a point on the map for each address and keeps it. We hold no
    points, for our homes or for the lead's.
-2. **The rent charged now.** The staff app reads each lease's running rent charge. We read the rent written on the lease or
-   the unit. The staff app's notes say both can stay at an older rent after a renewal.
+2. **The rent charged now, for every home.** The staff app reads each lease's running rent charge. We read it for the homes
+   of the owner whose page is read, not for all homes. The unit's rent stays at the rate it was last listed at: a renewal
+   never changes it.
 
 Going by ZIP alone would not be the same rule. On the example it takes A, B, D and E and gives $1,975, not $2,025: a third
 price, that looks like the staff app's and is not. So the suggestion on lead pages is as it was.
